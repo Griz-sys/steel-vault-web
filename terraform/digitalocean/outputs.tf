@@ -32,3 +32,13 @@ output "ssh_connection_command" {
   description = "SSH command to connect to the droplet"
   value       = "ssh root@${digitalocean_droplet.steel_vault.ipv4_address}"
 }
+
+output "ssl_certificate_id" {
+  description = "ID of the existing SSL certificate"
+  value       = data.digitalocean_certificate.existing_ssl_cert.id
+}
+
+output "ssl_certificate_name" {
+  description = "Name of the existing SSL certificate"
+  value       = data.digitalocean_certificate.existing_ssl_cert.name
+}

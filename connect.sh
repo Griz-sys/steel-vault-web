@@ -1,8 +1,5 @@
 #!/bin/bash
 
-# Steel Vault Server Connection and Management Script
-# This script helps you connect to your deployed Steel Vault server
-
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -32,6 +29,7 @@ if [ -z "$SERVER_IP" ]; then
     echo -e "${RED}Error: Could not determine server IP${NC}"
     exit 1
 fi
+
 
 SSH_KEY_PATH="${SSH_KEY_PATH:-~/.ssh/id_rsa}"
 SSH_KEY_PATH="${SSH_KEY_PATH/#~/$HOME}"

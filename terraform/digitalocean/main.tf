@@ -10,15 +10,8 @@ resource "digitalocean_project" "steel_vault" {
   }
 }
 
-# Create SSH key (you'll need to provide the public key)
-resource "digitalocean_ssh_key" "steel_vault" {
-  name       = var.ssh_key_name
-  public_key = file("~/.ssh/id_rsa.pub") # Adjust path as needed
-  
-  lifecycle {
-    ignore_changes = [public_key]
-  }
-}
+# Use existing SSH key (removed auto-generation)
+# SSH key 'steelvault' with fingerprint df:48:14:8b:e1:12:c0:7d:b9:09:fb:fd:54:ea:d7:3e
 
 # Create VPC for better security
 resource "digitalocean_vpc" "steel_vault" {
@@ -45,7 +38,7 @@ resource "digitalocean_droplet" "steel_vault" {
   size     = var.droplet_size
   vpc_uuid = digitalocean_vpc.steel_vault.id
   
-  ssh_keys = [digitalocean_ssh_key.steel_vault.fingerprint]
+  ssh_keys = [data.digitalocean_ssh_key.existing_steelvault.fingerprint]
   tags     = var.tags
   
   user_data = templatefile("${path.module}/user_data.sh", {

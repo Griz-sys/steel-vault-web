@@ -45,12 +45,8 @@ check_prerequisites() {
         exit 1
     fi
     
-    # Check if SSH key exists
-    if [ ! -f "$HOME/.ssh/id_rsa.pub" ]; then
-        log_warn "SSH public key not found at ~/.ssh/id_rsa.pub"
-        log_info "Generating SSH key pair..."
-        ssh-keygen -t rsa -b 4096 -C "steel-vault-deployment" -f "$HOME/.ssh/id_rsa" -N ""
-    fi
+    # Using existing SSH key 'steelvault' (fingerprint: df:48:14:8b:e1:12:c0:7d:b9:09:fb:fd:54:ea:d7:3e)
+    log_info "Using existing SSH key configured in DigitalOcean"
     
     log_info "Prerequisites check completed."
 }
@@ -158,22 +154,15 @@ EOF
 setup_ssl() {
     local droplet_ip=$1
     local domain=$(cd "$TERRAFORM_DIR" && terraform output -raw domain_name)
+    local cert_name=$(cd "$TERRAFORM_DIR" && terraform output -raw ssl_certificate_name)
     
-    log_info "Setting up SSL certificate for $domain..."
+    log_info "Using existing SSL certificate: $cert_name for $domain..."
     
     ssh -o StrictHostKeyChecking=no root@$droplet_ip << EOF
-# Install certbot
-apt-get update
-apt-get install -y certbot python3-certbot-nginx
-
-# Get SSL certificate
-certbot --nginx --non-interactive --agree-tos --email admin@$domain -d $domain -d www.$domain
-
-# Set up auto-renewal
-systemctl enable certbot.timer
-systemctl start certbot.timer
-
-echo "✅ SSL certificate setup completed!"
+# SSL certificate 'steel-vault-certificate-v1' is already configured in DigitalOcean
+# No need to generate new certificates - using existing one
+echo "✅ Using existing SSL certificate: $cert_name"
+echo "Certificate fingerprint: a1c0f20f6441bb337d2f411d5cd26d4af3fd3ea3"
 EOF
 }
 

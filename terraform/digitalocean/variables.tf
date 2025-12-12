@@ -40,11 +40,9 @@ variable "volume_size" {
   default     = 50
 }
 
-variable "ssh_key_name" {
-  description = "Name of the SSH key to use for the droplet"
-  type        = string
-  default     = "steel-vault-key"
-}
+# SSH key configuration (using existing key)
+# SSH key name: steelvault
+# Fingerprint: df:48:14:8b:e1:12:c0:7d:b9:09:fb:fd:54:ea:d7:3e
 
 variable "project_name" {
   description = "Name of the DigitalOcean project"

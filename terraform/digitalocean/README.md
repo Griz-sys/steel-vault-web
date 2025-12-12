@@ -2,25 +2,29 @@
 
 This directory contains Terraform configuration files to provision the complete DigitalOcean infrastructure for Steel Vault.
 
-## Resources Provisioned
+## Resources Configuration
 
+### Resources Created by Terraform
 - **Droplet**: Main application server with Docker pre-installed
 - **Volume**: Persistent block storage for database and application data
-- **Spaces Bucket**: Object storage for file uploads (only if doesn't exist)
 - **Domain & DNS**: Domain registration and A records (only if doesn't exist)
 - **VPC**: Virtual Private Cloud for network isolation
 - **Firewall**: Security rules for HTTP/HTTPS/SSH access
-- **SSH Key**: Secure access to the droplet
 - **Project**: Organizes all resources under a DigitalOcean project
+
+### Existing Resources Used (Not Created)
+- **SSH Key**: Uses existing SSH key `steelvault` (fingerprint: `df:48:14:8b:e1:12:c0:7d:b9:09:fb:fd:54:ea:d7:3e`)
+- **SSL Certificate**: Uses existing certificate `steel-vault-certificate-v1` (fingerprint: `a1c0f20f6441bb337d2f411d5cd26d4af3fd3ea3`)
+- **Spaces Bucket**: Uses existing bucket `steelvault-bucket` (from .env.prod configuration)
 
 ## Prerequisites
 
 1. **DigitalOcean Account**: Ensure you have a DigitalOcean account with API access
 2. **Terraform**: Install Terraform (>= 1.0)
-3. **SSH Key**: Generate an SSH key pair if you don't have one:
-   ```bash
-   ssh-keygen -t rsa -b 4096 -C "your_email@example.com"
-   ```
+3. **Existing Resources**: Ensure the following resources exist in your DigitalOcean account:
+   - SSH key named `steelvault`
+   - SSL certificate named `steel-vault-certificate-v1`
+   - Spaces bucket `steelvault-bucket` in `blr1` region
 
 ## Setup Instructions
 
