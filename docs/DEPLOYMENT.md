@@ -1,180 +1,171 @@
-# Steel Vault Deployment Scripts
+# Steel Vault Deployment
 
-This directory contains automated deployment scripts for the Steel Vault application.
+This document summarizes how Steel Vault is deployed, what the deployment automation does, and includes an improved architecture diagram for the production deployment pattern.
 
 ## Quick Start
 
-### Prerequisites
+Prerequisites:
 
-1. **Environment File**: Ensure `.env.prod` exists with all required variables
-2. **DigitalOcean Account**: You need a DigitalOcean account with API access
-3. **Domain**: A domain name pointing to DigitalOcean nameservers (if using custom domain)
+- Ensure `.env.prod` exists with all required variables (see template `.env.prod.template`)
+- DigitalOcean account with API access and a valid `DO_TOKEN`
+- Domain name pointing to your server's public IP (A record)
 
-### Complete Deployment
-
-Simply run the install script:
+Run the installer on your local machine (it will provision infra and push files to the server):
 
 ```bash
 ./install.sh
 ```
 
-This script will:
-- ✅ Install all dependencies (Terraform, doctl)
-- ✅ Validate environment variables
-- ✅ Generate SSH keys if needed
-- ✅ Plan and apply Terraform infrastructure
-- ✅ Deploy the application via Docker Compose
-- ✅ Set up SSL certificates
-- ✅ Verify the deployment
+This performs:
 
-### Complete Cleanup
-
-To remove all resources:
-
-```bash
-./uninstall.sh
-```
+- Install and validate required CLI tools (Terraform, doctl)
+- Provision infrastructure via Terraform
+- Copy application files to the server
+- Start Docker Compose stack (db, web, workers, nginx)
+- Generate TLS certificates and configure nginx
+- Verify service health
 
 ## What Gets Deployed
 
-### Infrastructure (via Terraform)
-- **DigitalOcean Droplet**: Ubuntu server with Docker
-- **Block Storage Volume**: Persistent data storage
-- **VPC**: Isolated network for security
-- **Firewall**: HTTP, HTTPS, and SSH access rules
-- **Domain & DNS**: A records for your domain
-- **Spaces Bucket**: Object storage for files
-- **SSH Key**: For server access
+Infrastructure (Terraform):
 
-### Application Stack (via Docker Compose)
-- **PostgreSQL Database**: Main application database
-- **Next.js Web App**: Frontend and API
-- **Background Workers**: Job processing
-- **Nginx**: Reverse proxy and SSL termination
-- **Certbot**: Automatic SSL certificate management
+- DigitalOcean Droplet (Ubuntu + Docker)
+- Firewall rules (SSH, HTTP, HTTPS)
+- Spaces Bucket for object storage
+- SSH key provisioning
+
+Application (Docker Compose):
+
+- PostgreSQL database
+- Next.js web application
+- Background workers
+- Nginx reverse proxy (SSL termination)
+- Certbot (for certificate generation and renewal)
+
+## Key Files
+
+- `install.sh` — orchestrates provisioning and deployment
+- `.env.prod.template` — environment variables template
+- `docker-compose.prod.yml` — production Docker Compose configuration
+- `nginx/` — nginx configs and SSL mount points
+- `scripts/setup-ssl.sh` — helper to generate Let's Encrypt certificates
+- `scripts/deploy-server.sh` — server-side deployment helper
 
 ## Environment Variables
 
-Required variables in `.env.prod`:
+Fill `.env.prod` from `.env.prod.template`. Required items include:
 
 ```bash
-# DigitalOcean
 DO_TOKEN=your_digitalocean_token
 DO_REGION=blr1
 DO_BUCKET=steelvault-bucket
-DO_ACCESS_KEY=your_spaces_access_key
-DO_SECRET_KEY=your_spaces_secret_key
 
-# Database
-DATABASE_URL=postgresql://postgres:password@db:5432/steelvault_prod
 DB_USER=postgres
 DB_PASSWORD=your_db_password
 DB_NAME=steelvault_prod
+DB_PORT=5432
 
-# Application
+POSTGRES_PASSWORD=your_db_password
+POSTGRES_USER=postgres
+POSTGRES_DB=steelvault_prod
+
+DATABASE_URL="postgresql://${DB_USER}:${DB_PASSWORD}@db:${DB_PORT}/${DB_NAME}?schema=public"
+
 NEXTAUTH_SECRET=your_nextauth_secret
-NEXTAUTH_URL=https://your-domain.com
+NEXTAUTH_URL=https://steel-vault.com
+
 WEB_IMAGE=ghcr.io/adimis-ai/steel-vault/web:latest
 WORKER_IMAGE=ghcr.io/adimis-ai/steel-vault/worker:latest
 
-# SSL
-SSL_DOMAIN=your-domain.com
-SSL_EMAIL=admin@your-domain.com
-
-# Admin Account
-BUILTIN_ADMIN_EMAIL=admin@sol.com
-BUILTIN_ADMIN_PASSWORD=admin
-BUILTIN_ADMIN_NAME=Admin
+SSL_DOMAIN=steel-vault.com
+SSL_EMAIL=admin@steel-vault.com
 ```
 
-## Custom Configuration
+## Troubleshooting Checklist
 
-### Custom SSH Key
+- Ensure `DO_TOKEN` is valid and has required permissions
+- Verify domain A record points to the droplet IP
+- Ensure ports `80` and `443` are open in firewall
+- Check container logs on server: `docker-compose -f /opt/steel-vault/docker-compose.prod.yml logs`
+- Check nginx logs: `docker logs steelvault_nginx` and files in `nginx_logs` volume
+
+## Deployment Flow (high level)
+
+1. `install.sh` validates environment and prerequisites
+2. Terraform provisions droplet, DNS and Spaces
+3. Installer copies application files to `/opt/steel-vault` on the server
+4. Docker Compose pulls images and starts `db` service first
+5. Web and worker services start, then `nginx` (profile `nginx`)
+6. SSL certificate generation (certbot) — certificates copied to `nginx/ssl` location
+7. Nginx configured to terminate TLS and reverse-proxy to the `web` container
+8. Health checks verify services are running
+
+## Architecture Diagram (production)
+
+```mermaid
+flowchart LR
+    subgraph Internet
+        User[Users / Clients]
+    end
+
+    subgraph DO[DigitalOcean]
+        direction TB
+        LoadBalancer[Optional LB]
+        Droplet[Droplet (Ubuntu)]
+        Spaces[Spaces (Object Storage)]
+    end
+
+    User -->|HTTPS| Droplet
+    Droplet -->|Reads/Writes| Spaces
+
+    subgraph HostDocker[Docker Host on Droplet]
+        direction TB
+        Nginx[Nginx (SSL termination)]
+        Web[Next.js App]
+        Worker[Background Workers]
+        DB[PostgreSQL]
+        Certbot[Certbot (cron/renew)]
+        Volumes[(Volumes: db_data, app_uploads, nginx_logs)]
+    end
+
+    Droplet --> HostDocker
+    HostDocker --> Volumes
+    Nginx --> Web
+    Nginx -->|HTTP| Certbot
+    Web --> DB
+    Worker --> DB
+    Web -->|uploads| Spaces
+    Worker -->|uploads| Spaces
+
+    classDef infra fill:#f9f,stroke:#333,stroke-width:1px;
+    class Droplet,Spaces,LoadBalancer infra;
+
+    classDef services fill:#fffbcc,stroke:#333,stroke-width:1px;
+    class Nginx,Web,Worker,DB,Certbot services;
+```
+
+## Post Deployment (recommendations)
+
+- Rotate secrets and update `.env.prod` with strong passwords
+- Add monitoring (Prometheus/Grafana or a hosted solution)
+- Add log aggregation (ELK/Datadog) for production observability
+- Create scheduled backups for database and storage
+- Configure automatic certificate renewal and monitor expiry
+
+## Appendix: Commands (server)
+
 ```bash
-export SSH_KEY_PATH=/path/to/your/private/key
-export SSH_PUB_KEY_PATH=/path/to/your/public/key
-./install.sh
+# View all containers
+docker ps -a
+
+# View nginx logs
+docker logs steelvault_nginx --since 1h
+
+# Tail web logs
+docker-compose -f /opt/steel-vault/docker-compose.prod.yml logs -f web
+
+# Restart nginx
+docker-compose -f /opt/steel-vault/docker-compose.prod.yml --profile nginx restart nginx
 ```
 
-### Custom Domain
-```bash
-export DOMAIN=your-domain.com
-./install.sh
-```
-
-### Different Region
-Update `DO_REGION` in `.env.prod` before running the script.
-
-## Troubleshooting
-
-### Script Fails
-- Check that all environment variables are set correctly
-- Ensure your DigitalOcean token has full access
-- Verify your domain nameservers point to DigitalOcean
-
-### SSL Issues
-- DNS propagation can take up to 24 hours
-- Let's Encrypt has rate limits - wait before retrying
-- Check firewall settings allow HTTP/HTTPS traffic
-
-### Application Issues
-- SSH to server: `ssh -i ~/.ssh/id_rsa root@SERVER_IP`
-- Check logs: `docker-compose -f /opt/steel-vault/docker-compose.prod.yml logs`
-- Restart services: `docker-compose -f /opt/steel-vault/docker-compose.prod.yml restart`
-
-### Database Issues
-- Access database: `docker-compose exec db psql -U postgres -d steelvault_prod`
-- Run migrations: `docker-compose run web npx prisma migrate deploy`
-- Reset database: `docker-compose run web npx prisma migrate reset`
-
-## Manual Steps After Deployment
-
-1. **Test Application**: Visit your domain and test all features
-2. **Configure Monitoring**: Set up monitoring and alerting
-3. **Backup Strategy**: Configure automated backups
-4. **Security Review**: Review and harden security settings
-5. **Performance Tuning**: Optimize based on usage patterns
-
-## Architecture Overview
-
-```
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│   Users/Web     │────│   DigitalOcean   │────│  Spaces Bucket  │
-│                 │    │    Droplet       │    │  (File Storage) │
-└─────────────────┘    └──────────────────┘    └─────────────────┘
-                              │
-                              │
-                    ┌─────────▼─────────┐
-                    │      Docker       │
-                    │   ┌─────────────┐ │
-                    │   │    Nginx    │ │
-                    │   │  (SSL/Proxy)│ │
-                    │   └─────────────┘ │
-                    │   ┌─────────────┐ │
-                    │   │  Next.js    │ │
-                    │   │    App      │ │
-                    │   └─────────────┘ │
-                    │   ┌─────────────┐ │
-                    │   │  Workers    │ │
-                    │   └─────────────┘ │
-                    │   ┌─────────────┐ │
-                    │   │ PostgreSQL  │ │
-                    │   │  Database   │ │
-                    │   └─────────────┘ │
-                    └───────────────────┘
-```
-
-## Support
-
-For issues with deployment:
-1. Check the logs in `/var/log/steel-vault-deployment.log` on the server
-2. Review Terraform state: `cd terraform/digitalocean && terraform show`
-3. Check application logs: `docker-compose logs` in `/opt/steel-vault`
-
-## Security Notes
-
-- Change default admin credentials after first login
-- Regularly update Docker images
-- Monitor access logs and set up fail2ban
-- Keep SSH keys secure and rotate regularly
-- Enable database backups and test restore procedures
+If you'd like, I can also generate a PNG/SVG of the Mermaid diagram and add it to the repo, or update Terraform files next to ensure the `install.sh` behavior is guaranteed from provisioning time.

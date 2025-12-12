@@ -428,7 +428,14 @@ deploy_application() {
     
     # Copy .env file
     info "Copying environment configuration..."
-    scp $scp_opts .env.prod root@$SERVER_IP:/opt/steel-vault/.env 2>/dev/null || warn "Failed to copy .env file"
+    scp $scp_opts .env.prod root@$SERVER_IP:/opt/steel-vault/.env.prod 2>/dev/null || warn "Failed to copy .env file"
+    
+    # Add required PostgreSQL environment variables if missing
+    info "Ensuring PostgreSQL environment variables are set..."
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && 
+        if ! grep -q "POSTGRES_PASSWORD=" .env.prod; then echo "POSTGRES_PASSWORD=postgres" >> .env.prod; fi &&
+        if ! grep -q "POSTGRES_USER=" .env.prod; then echo "POSTGRES_USER=postgres" >> .env.prod; fi &&
+        if ! grep -q "POSTGRES_DB=" .env.prod; then echo "POSTGRES_DB=steelvault_prod" >> .env.prod; fi' 2>/dev/null || warn "Failed to add PostgreSQL environment variables"
     
     # Copy docker-compose file
     info "Copying Docker Compose configuration..."
@@ -438,11 +445,26 @@ deploy_application() {
     info "Copying Nginx configuration..."
     scp $scp_opts -r nginx root@$SERVER_IP:/opt/steel-vault/ 2>/dev/null || warn "Failed to copy nginx directory"
     
+    # Copy Dockerfiles
+    info "Copying Dockerfiles..."
+    scp $scp_opts Dockerfile Dockerfile.worker root@$SERVER_IP:/opt/steel-vault/ 2>/dev/null || warn "Failed to copy Dockerfiles"
+    
+    # Copy package.json and other necessary files
+    info "Copying application configuration files..."
+    scp $scp_opts package.json next.config.mjs tsconfig.json root@$SERVER_IP:/opt/steel-vault/ 2>/dev/null || warn "Failed to copy configuration files"
+    
     # Copy SSL setup scripts
-    info "Copying SSL setup scripts..."
+    info "Copying deployment and SSL setup scripts..."
     ssh $ssh_opts root@$SERVER_IP 'mkdir -p /opt/steel-vault/scripts' 2>/dev/null || true
-    scp $scp_opts scripts/setup-ssl.sh scripts/check-ssl-env.sh root@$SERVER_IP:/opt/steel-vault/scripts/ 2>/dev/null || warn "Failed to copy SSL scripts"
-    ssh $ssh_opts root@$SERVER_IP 'chmod +x /opt/steel-vault/scripts/*.sh' 2>/dev/null || warn "Failed to make SSL scripts executable"
+    scp $scp_opts scripts/setup-ssl.sh scripts/check-ssl-env.sh scripts/deploy-server.sh root@$SERVER_IP:/opt/steel-vault/scripts/ 2>/dev/null || warn "Failed to copy deployment scripts"
+    ssh $ssh_opts root@$SERVER_IP 'chmod +x /opt/steel-vault/scripts/*.sh' 2>/dev/null || warn "Failed to make scripts executable"
+    
+    # Create simple deploy.sh that calls our comprehensive script
+    ssh $ssh_opts root@$SERVER_IP 'cat > /opt/steel-vault/deploy.sh << "EOF"
+#!/bin/bash
+cd /opt/steel-vault && ./scripts/deploy-server.sh
+EOF
+    chmod +x /opt/steel-vault/deploy.sh' 2>/dev/null || warn "Failed to create deploy.sh wrapper"
     
     # If GCS credentials exist, copy them
     if [ -f "gcs-credentials.json" ]; then
@@ -463,26 +485,32 @@ deploy_application() {
     info "Authenticating with GitHub Container Registry..."
     ssh $ssh_opts root@$SERVER_IP "echo '$GITHUB_TOKEN' | docker login ghcr.io -u adimis-ai --password-stdin" 2>/dev/null || warn "Failed to authenticate with GitHub Container Registry"
     
-    # Run deployment commands with simple error handling
-    info "Pulling latest Docker images..."
-    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml pull' 2>/dev/null || warn "Failed to pull images, but continuing..."
+    # Run comprehensive deployment script
+    info "Running comprehensive deployment..."
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && ./deploy.sh' 2>/dev/null || {
+        warn "Comprehensive deployment failed, trying individual steps..."
+        
+        # Fallback to individual commands
+        info "Pulling latest Docker images..."
+        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml pull' 2>/dev/null || warn "Failed to pull images, but continuing..."
+        
+        info "Starting database service..."
+        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml up -d db' 2>/dev/null || warn "Failed to start database"
+        
+        info "Waiting for database to be ready..."
+        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && for i in {1..30}; do if docker-compose -f docker-compose.prod.yml exec -T db pg_isready -U postgres; then echo "Database ready"; break; fi; echo "Waiting..."; sleep 10; done' 2>/dev/null || warn "Database readiness check failed"
+        
+        info "Starting web and worker services..."
+        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml up -d web worker' 2>/dev/null || warn "Failed to start web and worker services"
+        
+        info "Starting nginx service..."
+        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml --profile nginx up -d nginx' 2>/dev/null || warn "Failed to start nginx"
+        
+        info "Waiting for services to be ready..."
+        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && sleep 30' 2>/dev/null || true
+    }
     
-    info "Starting database service..."
-    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml up -d db' 2>/dev/null || warn "Failed to start database"
-    
-    info "Waiting for database to be ready..."
-    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && for i in {1..30}; do if docker-compose -f docker-compose.prod.yml exec -T db pg_isready -U postgres; then echo "Database ready"; break; fi; echo "Waiting..."; sleep 10; done' 2>/dev/null || warn "Database readiness check failed"
-    
-    info "Running database migrations..."
-    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml run --rm web npx prisma migrate deploy' 2>/dev/null || warn "Database migration failed"
-    
-    info "Generating Prisma client..."
-    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml run --rm web npx prisma generate' 2>/dev/null || warn "Prisma generate failed"
-    
-    info "Starting all application services..."
-    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml up -d' 2>/dev/null || warn "Failed to start all services"
-    
-    info "Checking application status..."
+    info "Checking final application status..."
     ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml ps' 2>/dev/null || warn "Failed to check application status"
     
     save_deployment_state "APPLICATION_DEPLOYED"
@@ -495,17 +523,50 @@ setup_ssl() {
     
     local ssh_opts="-o ConnectTimeout=10 -o StrictHostKeyChecking=no -i $SSH_KEY_PATH"
     
-    info "Running SSL environment check on server..."
-    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && ./scripts/check-ssl-env.sh' 2>/dev/null || {
-        warn "SSL environment check failed, but continuing..."
-        return 1
-    }
+    # Check if certificates already exist
+    if ssh $ssh_opts root@$SERVER_IP 'test -f /etc/letsencrypt/live/steel-vault.com/fullchain.pem' 2>/dev/null; then
+        info "SSL certificates already exist, configuring nginx..."
+    else
+        info "Generating SSL certificates with Let's Encrypt..."
+        
+        # Stop nginx temporarily to free port 80
+        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml stop nginx' 2>/dev/null || warn "Failed to stop nginx"
+        
+        # Generate certificates using certbot standalone
+        ssh $ssh_opts root@$SERVER_IP 'mkdir -p /etc/letsencrypt && 
+            docker run --rm -v /etc/letsencrypt:/etc/letsencrypt -v /var/www/html:/var/www/html -p 80:80 certbot/certbot \
+                certonly --standalone --email admin@steel-vault.com --agree-tos --no-eff-email \
+                -d steel-vault.com -d www.steel-vault.com' 2>/dev/null || {
+            warn "SSL certificate generation failed, application will be accessible via HTTP only"
+            return 1
+        }
+        
+        info "SSL certificates generated successfully"
+    fi
     
-    info "Running SSL certificate setup..."
-    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && ./scripts/setup-ssl.sh' 2>/dev/null || {
-        warn "SSL setup failed, application will be accessible via HTTP only"
-        return 1
-    }
+    # Copy certificates to docker mount location
+    info "Setting up certificate access for nginx container..."
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && 
+        mkdir -p nginx/ssl/certbot/conf && 
+        cp -r /etc/letsencrypt/* nginx/ssl/certbot/conf/ 2>/dev/null || true' 2>/dev/null || warn "Failed to copy certificates"
+    
+    # Create SSL-enabled nginx configuration with correct domain
+    info "Configuring nginx with SSL..."
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && 
+        # Ensure we have the correct domain in nginx config
+        if [ -f nginx/nginx.conf.backup ]; then 
+            cp nginx/nginx.conf.backup nginx/nginx.conf
+            # Fix domain names to ensure steel-vault.com (with hyphen) is used
+            sed -i "s/steelvault\.com/steel-vault.com/g" nginx/nginx.conf
+            sed -i "s/www\.steelvault\.com/www.steel-vault.com/g" nginx/nginx.conf
+        fi' 2>/dev/null || warn "Failed to configure SSL nginx configuration"
+    
+    # Restart nginx with SSL configuration
+    info "Restarting nginx with SSL configuration..."
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml --profile nginx restart nginx' 2>/dev/null || warn "Failed to restart nginx"
+    
+    # Wait for nginx to start
+    ssh $ssh_opts root@$SERVER_IP 'sleep 10' 2>/dev/null || true
     
     log "SSL certificates configured successfully"
 }
