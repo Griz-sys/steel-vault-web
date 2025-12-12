@@ -438,6 +438,12 @@ deploy_application() {
     info "Copying Nginx configuration..."
     scp $scp_opts -r nginx root@$SERVER_IP:/opt/steel-vault/ 2>/dev/null || warn "Failed to copy nginx directory"
     
+    # Copy SSL setup scripts
+    info "Copying SSL setup scripts..."
+    ssh $ssh_opts root@$SERVER_IP 'mkdir -p /opt/steel-vault/scripts' 2>/dev/null || true
+    scp $scp_opts scripts/setup-ssl.sh scripts/check-ssl-env.sh root@$SERVER_IP:/opt/steel-vault/scripts/ 2>/dev/null || warn "Failed to copy SSL scripts"
+    ssh $ssh_opts root@$SERVER_IP 'chmod +x /opt/steel-vault/scripts/*.sh' 2>/dev/null || warn "Failed to make SSL scripts executable"
+    
     # If GCS credentials exist, copy them
     if [ -f "gcs-credentials.json" ]; then
         info "Copying GCS credentials..."
@@ -489,23 +495,19 @@ setup_ssl() {
     
     local ssh_opts="-o ConnectTimeout=10 -o StrictHostKeyChecking=no -i $SSH_KEY_PATH"
     
-    # Run SSL setup commands with simple error handling
-    info "Starting certbot service..."
-    if ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml --profile ssl up -d certbot' 2>/dev/null; then
-        info "Getting SSL certificates (staging first)..."
-        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml exec certbot certbot certonly --webroot --webroot-path=/var/www/certbot --email "$SSL_EMAIL" --agree-tos --no-eff-email --staging -d "$SSL_DOMAIN" -d "www.$SSL_DOMAIN"' 2>/dev/null || warn "Staging SSL failed"
-        
-        info "Getting production SSL certificates..."
-        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml exec certbot certbot certonly --webroot --webroot-path=/var/www/certbot --email "$SSL_EMAIL" --agree-tos --no-eff-email --force-renewal -d "$SSL_DOMAIN" -d "www.$SSL_DOMAIN"' 2>/dev/null || warn "Production SSL failed"
-        
-        info "Starting nginx with SSL..."
-        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml up -d nginx' 2>/dev/null || warn "Failed to start nginx with SSL"
-    else
-        warn "Failed to start certbot service"
+    info "Running SSL environment check on server..."
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && ./scripts/check-ssl-env.sh' 2>/dev/null || {
+        warn "SSL environment check failed, but continuing..."
         return 1
-    fi
+    }
     
-    log "SSL certificates configured"
+    info "Running SSL certificate setup..."
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && ./scripts/setup-ssl.sh' 2>/dev/null || {
+        warn "SSL setup failed, application will be accessible via HTTP only"
+        return 1
+    }
+    
+    log "SSL certificates configured successfully"
 }
 
 # Function to verify deployment
@@ -736,6 +738,12 @@ main() {
     echo "2. Check application status: ssh -i $SSH_KEY_PATH root@$SERVER_IP 'cd /opt/steel-vault && docker-compose ps'"
     echo "3. Access server shell: ssh -i $SSH_KEY_PATH root@$SERVER_IP"
     echo "4. Application URL: http://$SERVER_IP:3000 (or https://$DOMAIN_NAME when DNS propagates)"
+    echo ""
+    echo "                        SSL Certificate Management"
+    echo "────────────────────────────────────────────────────────────────────────────"
+    echo "• Check SSL environment: ssh -i $SSH_KEY_PATH root@$SERVER_IP 'cd /opt/steel-vault && ./scripts/check-ssl-env.sh'"
+    echo "• Setup/renew SSL certs: ssh -i $SSH_KEY_PATH root@$SERVER_IP 'cd /opt/steel-vault && ./scripts/setup-ssl.sh'"
+    echo "• Manual renewal: ssh -i $SSH_KEY_PATH root@$SERVER_IP 'cd /opt/steel-vault && ./scripts/renew-ssl.sh'"
     echo "────────────────────────────────────────────────────────────────────────────"
     echo -e "${NC}"
 }
