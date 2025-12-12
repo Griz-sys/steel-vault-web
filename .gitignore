@@ -1,0 +1,95 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+notes/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+.env.prod
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# stricter env/secret ignores
+*.env
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+*.jks
+*.keystore
+*.kdbx
+
+# service accounts & cloud credentials
+veone-*.json
+*.serviceaccount.json
+*.gcloud.json
+*.firebase.json
+public/veone-*.json
+
+# OS/editor artifacts
+.idea/
+Thumbs.db
+*.swp
+
+# caches and temps
+.cache/
+.tmp/
+.temp/
+.tmp-*/
+
+# build artifacts additional
+dist/
+logs/
+*.log
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+/src/generated/prisma
+
+/src/generated/prisma
+
+# local db files
+prisma/*.db
+prisma/dev.db
+
+# archives and dumps
+*.zip
+*.7z
+*.tar
+*.gz
+*.tgz
+*.bak
+*.sql
+*.sqlite
+*.sqlite3
+*.db
