@@ -1,24 +1,5 @@
-# Create or use existing DigitalOcean project
-resource "digitalocean_project" "steel_vault" {
-  name        = var.project_name
-  description = "Steel Vault Production Infrastructure"
-  purpose     = "Web Application"
-  environment = "Production"
-  
-  lifecycle {
-    ignore_changes = [name, is_default]
-  }
-}
-
 # Use existing SSH key (removed auto-generation)
-# SSH key 'steelvault' with fingerprint df:48:14:8b:e1:12:c0:7d:b9:09:fb:fd:54:ea:d7:3e
-
-# Create VPC for better security
-resource "digitalocean_vpc" "steel_vault" {
-  name     = "${var.project_name}-vpc"
-  region   = var.region
-  ip_range = "10.10.10.0/24"
-}
+# SSH key 'steel-vault-key' with fingerprint 86:2b:32:a4:cb:03:08:9a:1e:21:55:af:0b:06:cb:01
 
 # Create a volume for persistent data storage
 resource "digitalocean_volume" "steel_vault_data" {
@@ -36,7 +17,7 @@ resource "digitalocean_droplet" "steel_vault" {
   name     = "${var.project_name}-prod"
   region   = var.region
   size     = var.droplet_size
-  vpc_uuid = digitalocean_vpc.steel_vault.id
+  vpc_uuid = data.digitalocean_vpc.steel_vault.id
   
   ssh_keys = [data.digitalocean_ssh_key.existing_steelvault.fingerprint]
   tags     = var.tags
@@ -97,15 +78,7 @@ locals {
   spaces_bucket_name = data.external.bucket_exists.result.exists == "true" ? var.bucket_name : digitalocean_spaces_bucket.steel_vault[0].name
 }
 
-# Create domain
-resource "digitalocean_domain" "steel_vault" {
-  name       = var.domain_name
-  ip_address = digitalocean_droplet.steel_vault.ipv4_address
-  
-  lifecycle {
-    ignore_changes = [name]
-  }
-}
+# Use existing domain (referenced via data source in data.tf)
 
 # Create DNS records
 resource "digitalocean_record" "root" {
@@ -114,8 +87,6 @@ resource "digitalocean_record" "root" {
   name   = "@"
   value  = digitalocean_droplet.steel_vault.ipv4_address
   ttl    = 300
-  
-  depends_on = [digitalocean_domain.steel_vault]
 }
 
 resource "digitalocean_record" "www" {
@@ -124,63 +95,22 @@ resource "digitalocean_record" "www" {
   name   = "www"
   value  = digitalocean_droplet.steel_vault.ipv4_address
   ttl    = 300
-  
-  depends_on = [digitalocean_domain.steel_vault]
 }
 
-# Create firewall rules
-resource "digitalocean_firewall" "steel_vault" {
-  name = "${var.project_name}-firewall"
-  
-  droplet_ids = [digitalocean_droplet.steel_vault.id]
-  
-  # SSH access
-  inbound_rule {
-    protocol         = "tcp"
-    port_range       = "22"
-    source_addresses = ["0.0.0.0/0", "::/0"]
-  }
-  
-  # HTTP traffic
-  inbound_rule {
-    protocol         = "tcp"
-    port_range       = "80"
-    source_addresses = ["0.0.0.0/0", "::/0"]
-  }
-  
-  # HTTPS traffic
-  inbound_rule {
-    protocol         = "tcp"
-    port_range       = "443"
-    source_addresses = ["0.0.0.0/0", "::/0"]
-  }
-  
-  # Allow all outbound traffic
-  outbound_rule {
-    protocol              = "tcp"
-    port_range            = "all"
-    destination_addresses = ["0.0.0.0/0", "::/0"]
-  }
-  
-  outbound_rule {
-    protocol              = "udp"
-    port_range            = "all"
-    destination_addresses = ["0.0.0.0/0", "::/0"]
-  }
-}
+# Use existing firewall (referenced via data source in data.tf)
+# The firewall will be managed separately or already exists with the correct rules
 
 # Add resources to project
 resource "digitalocean_project_resources" "steel_vault" {
-  project = digitalocean_project.steel_vault.id
+  project = data.digitalocean_project.steel_vault.id
   resources = [
     digitalocean_droplet.steel_vault.urn,
     digitalocean_volume.steel_vault_data.urn,
-    digitalocean_domain.steel_vault.urn,
+    data.digitalocean_domain.steel_vault.urn,
   ]
   
   depends_on = [
     digitalocean_droplet.steel_vault,
-    digitalocean_volume.steel_vault_data,
-    digitalocean_domain.steel_vault
+    digitalocean_volume.steel_vault_data
   ]
 }
