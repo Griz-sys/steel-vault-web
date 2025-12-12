@@ -27,7 +27,7 @@ NC='\033[0m' # No Color
 
 # Configuration
 TERRAFORM_DIR="terraform/digitalocean"
-REPO_URL="https://github.com/Acubeai/steel-vault-v1.git"
+REPO_URL="https://github.com/adimis-ai/steel-vault.git"
 DOMAIN="${DOMAIN:-steel-vault.com}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-~/.ssh/id_rsa}"
 SSH_PUB_KEY_PATH="${SSH_PUB_KEY_PATH:-~/.ssh/id_rsa.pub}"

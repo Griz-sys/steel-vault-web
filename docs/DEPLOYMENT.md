@@ -74,8 +74,8 @@ DB_NAME=steelvault_prod
 # Application
 NEXTAUTH_SECRET=your_nextauth_secret
 NEXTAUTH_URL=https://your-domain.com
-WEB_IMAGE=ghcr.io/Acubeai/steel-vault-v1/web:latest
-WORKER_IMAGE=ghcr.io/Acubeai/steel-vault-v1/worker:latest
+WEB_IMAGE=ghcr.io/adimis-ai/steel-vault/web:latest
+WORKER_IMAGE=ghcr.io/adimis-ai/steel-vault/worker:latest
 
 # SSL
 SSL_DOMAIN=your-domain.com

@@ -26,7 +26,7 @@ services:
       start_period: 30s
 
   web:
-    image: ${WEB_IMAGE:-ghcr.io/Acubeai/steel-vault-v1/web:latest}
+    image: ${WEB_IMAGE:-ghcr.io/adimis-ai/steel-vault/web:latest}
     container_name: steelvault_web
     restart: unless-stopped
     ports:
@@ -48,7 +48,7 @@ services:
       start_period: 60s
 
   worker:
-    image: ${WORKER_IMAGE:-ghcr.io/Acubeai/steel-vault-v1/worker:latest}
+    image: ${WORKER_IMAGE:-ghcr.io/adimis-ai/steel-vault/worker:latest}
     restart: unless-stopped
     env_file:
       - .env.prod

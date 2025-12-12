@@ -51,7 +51,7 @@ chown -R 999:999 /mnt/steel-vault-data/postgres  # Postgres UID/GID in container
 chmod 700 /mnt/steel-vault-data/postgres
 
 # Clone the repository (you'll need to set up deployment keys or use a different method)
-# git clone https://github.com/Acubeai/steel-vault-v1.git /opt/steel-vault
+# git clone https://github.com/adimis-ai/steel-vault.git /opt/steel-vault
 
 # For now, create a placeholder directory structure
 # The actual deployment will be handled separately
