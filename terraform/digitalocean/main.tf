@@ -66,13 +66,6 @@ resource "digitalocean_spaces_bucket" "steel_vault" {
   name   = var.bucket_name
   region = var.region
 
-  cors_rule {
-    allowed_headers = ["*"]
-    allowed_methods = ["GET", "HEAD", "POST", "PUT", "DELETE"]
-    allowed_origins = ["*"]
-    max_age_seconds = 3000
-  }
-
   lifecycle_rule {
     id      = "cleanup-incomplete-uploads"
     enabled = true
@@ -82,6 +75,20 @@ resource "digitalocean_spaces_bucket" "steel_vault" {
 
   lifecycle {
     ignore_changes = [name, region]
+  }
+}
+
+# Configure CORS for the bucket (only if bucket is created)
+resource "digitalocean_spaces_bucket_cors_configuration" "steel_vault" {
+  count   = data.external.bucket_exists.result.exists == "true" ? 0 : 1
+  bucket  = digitalocean_spaces_bucket.steel_vault[0].name
+  region  = var.region
+
+  cors_rule {
+    allowed_headers = ["*"]
+    allowed_methods = ["GET", "HEAD", "POST", "PUT", "DELETE"]
+    allowed_origins = ["*"]
+    max_age_seconds = 3000
   }
 }
 
