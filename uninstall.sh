@@ -147,6 +147,9 @@ stop_application() {
                 docker volume prune -f 2>/dev/null || true
             fi
             
+            echo "Logging out from GitHub Container Registry..."
+            docker logout ghcr.io 2>/dev/null || true
+            
             echo "Services stopped successfully"
 EOF
         

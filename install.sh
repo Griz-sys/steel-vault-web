@@ -453,6 +453,10 @@ deploy_application() {
     # Deploy and start the application
     info "Starting Steel Vault application..."
     
+    # Authenticate with GitHub Container Registry
+    info "Authenticating with GitHub Container Registry..."
+    ssh $ssh_opts root@$SERVER_IP "echo '$GITHUB_TOKEN' | docker login ghcr.io -u adimis-ai --password-stdin" 2>/dev/null || warn "Failed to authenticate with GitHub Container Registry"
+    
     # Run deployment commands with simple error handling
     info "Pulling latest Docker images..."
     ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml pull' 2>/dev/null || warn "Failed to pull images, but continuing..."

@@ -122,8 +122,12 @@ deploy_application() {
     
     # Execute deployment on droplet
     log_info "Starting application services..."
-    ssh -o StrictHostKeyChecking=no root@$droplet_ip << 'EOF'
+    ssh -o StrictHostKeyChecking=no root@$droplet_ip << EOF
 cd /opt/steel-vault
+
+# Authenticate with GitHub Container Registry
+echo "Authenticating with GitHub Container Registry..."
+echo '$GITHUB_TOKEN' | docker login ghcr.io -u adimis-ai --password-stdin
 
 # Pull Docker images
 docker-compose -f docker-compose.prod.yml pull

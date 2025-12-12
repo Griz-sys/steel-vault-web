@@ -68,7 +68,7 @@ check_env_file() {
         # Check required variables
         required_vars=(
             "DO_TOKEN:DigitalOcean API Token"
-            "DATABASE_URL:Database connection string" 
+            "DATABASE_URL:Database connection string"
             "NEXTAUTH_SECRET:NextAuth secret key"
             "NEXTAUTH_URL:NextAuth URL"
             "DO_ACCESS_KEY:DigitalOcean Spaces access key"
@@ -77,6 +77,7 @@ check_env_file() {
             "DO_REGION:DigitalOcean region"
             "WEB_IMAGE:Web application Docker image"
             "WORKER_IMAGE:Worker Docker image"
+            "GITHUB_TOKEN:GitHub container registry token"
         )
         
         for var_info in "${required_vars[@]}"; do

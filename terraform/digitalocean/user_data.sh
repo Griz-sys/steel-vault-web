@@ -5,6 +5,9 @@ exec > >(tee -a /var/log/user-data.log)
 exec 2>&1
 echo "$(date): Starting user-data script execution"
 
+# Set GitHub token from template variable
+export GITHUB_TOKEN="${github_token}"
+
 # Ensure SSH service is properly configured and running
 systemctl enable ssh
 systemctl start ssh
@@ -32,6 +35,15 @@ chmod +x /usr/local/bin/docker-compose
 # Create application directory
 mkdir -p /opt/steel-vault
 cd /opt/steel-vault
+
+# Set up Docker login for GitHub Container Registry
+# Note: GITHUB_TOKEN will be passed via environment variables from Terraform
+if [ -n "$GITHUB_TOKEN" ]; then
+    echo "$GITHUB_TOKEN" | docker login ghcr.io -u adimis-ai --password-stdin
+    echo "GitHub Container Registry authentication successful" >> /var/log/user-data.log
+else
+    echo "WARNING: GITHUB_TOKEN not provided, manual authentication may be required" >> /var/log/user-data.log
+fi
 
 # Mount the volume
 mkdir -p /mnt/steel-vault-data

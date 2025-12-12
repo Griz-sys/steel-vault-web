@@ -50,6 +50,7 @@ resource "digitalocean_droplet" "steel_vault" {
   
   user_data = templatefile("${path.module}/user_data.sh", {
     volume_name = digitalocean_volume.steel_vault_data.name
+    github_token = var.github_token
   })
   
   depends_on = [digitalocean_volume.steel_vault_data]

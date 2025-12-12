@@ -69,3 +69,9 @@ variable "do_secret_key" {
   type        = string
   sensitive   = true
 }
+
+variable "github_token" {
+  description = "GitHub personal access token for container registry authentication"
+  type        = string
+  sensitive   = true
+}
