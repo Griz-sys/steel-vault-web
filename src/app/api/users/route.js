@@ -2,60 +2,89 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
 import bcrypt from "bcryptjs";
 
+export const runtime = 'nodejs';
 
-
-// Handle POST /api/users (create user)
-export async function POST(req) {
+// GET /api/users — supports filters and returns key TL fields
+export async function GET(req) {
   try {
-    const body = await req.json();
-    const { userType, password, relievedDate, clientId } = body;
+    const { searchParams } = new URL(req.url);
+    const userType = searchParams.get("userType");
+    const clientId = searchParams.get("clientId");
 
-    if (!userType) {
-      return NextResponse.json({ error: "userType is required (employee or client)" }, { status: 400 });
-    }
-
-    let hashedPassword = password ? await bcrypt.hash(password, 10) : undefined;
-
-    // ✅ Pick only fields that actually exist in User schema
-    const allowedFields = ["name", "email", "gender", "contactNo", "address"];
-    const cleanData = {};
-    for (const key of allowedFields) {
-      if (body[key] !== undefined) {
-        cleanData[key] = body[key];
+    // Support multiple TL type variants used across branches
+    const TL_TYPES = ["TEAM_LEAD", "employee", "Employee", "TEAMLEAD"];
+    const where = {};
+    if (userType) {
+      if (userType.toLowerCase() === "team_lead" || userType.toLowerCase() === "tl") {
+        where.userType = { in: TL_TYPES };
+      } else {
+        where.userType = userType;
       }
     }
+    if (clientId) where.clientId = Number(clientId);
 
-    const user = await prisma.user.create({
-  data: {
-    ...cleanData,
-    userType,
-    password: hashedPassword || undefined,
-    relievedDate: relievedDate ? new Date(relievedDate) : null,
-    clientId: userType === "client" ? Number(clientId) : null,
-  },
-});
+    const users = await prisma.user.findMany({
+      where,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        contactNo: true,
+        userType: true,
+        clientId: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
 
-
-    return NextResponse.json(user);
+    return NextResponse.json(users);
   } catch (err) {
-    console.error("❌ API error:", err);
+    console.error("❌ Users GET error:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
 
+// POST /api/users — create TL/Client PM with safe fields
+export async function POST(req) {
+  try {
+    const body = await req.json();
+    const { userType, password, relievedDate, clientId } = body;
+    if (!userType) {
+      return NextResponse.json({ error: "userType is required" }, { status: 400 });
+    }
+    if (!body.name || typeof body.name !== 'string' || !body.name.trim()) {
+      return NextResponse.json({ error: "name is required" }, { status: 400 });
+    }
 
-// Handle GET /api/users (list users - optional filter)
-export async function GET(req) {
-  const { searchParams } = new URL(req.url);
-  const userType = searchParams.get("userType");
-  const clientId = searchParams.get("clientId");
+    const allowedFields = ["name", "email", "gender", "contactNo", "address"];
+    const cleanData = {};
+    for (const key of allowedFields) {
+      if (body[key] !== undefined) cleanData[key] = body[key];
+    }
 
-  let users;
-  const where = {};
-  if (userType) where.userType = userType;
-  if (clientId) where.clientId = Number(clientId);
+    let hashedPassword = password ? await bcrypt.hash(password, 10) : undefined;
 
-  users = await prisma.user.findMany({ where, include: { client: true } });
+    const user = await prisma.user.create({
+      data: {
+        ...cleanData,
+        userType,
+        password: hashedPassword || body.password || "",
+        relievedDate: relievedDate ? new Date(relievedDate) : null,
+        clientId: clientId ? Number(clientId) : null,
+      },
+    });
 
-  return NextResponse.json(users);
+    return NextResponse.json({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      contactNo: user.contactNo,
+      userType: user.userType,
+      clientId: user.clientId,
+      createdAt: user.createdAt,
+    });
+  } catch (err) {
+    console.error("❌ Users POST error:", err);
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
 }

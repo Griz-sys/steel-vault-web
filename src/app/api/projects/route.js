@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
+export const runtime = 'nodejs';
+
 // Safely serialize BigInt values for JSON responses
 function serializeForJson(value) {
   if (typeof value === 'bigint') return value.toString();
@@ -203,12 +205,13 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const body = await req.json();
-    // Basic required field checks
-    if (!body.projectName) {
-      return NextResponse.json({ error: 'projectName is required' }, { status: 400 });
-    }
-    if (!body.clientId) {
-      return NextResponse.json({ error: 'clientId is required' }, { status: 400 });
+    // Basic required field checks — only these fields are mandatory for creation
+    const hasName = !!(body.projectName || body.name);
+    const hasClient = body.clientId !== undefined && body.clientId !== null && body.clientId !== "";
+    const hasSol = !!body.solProjectNo;
+    const hasClientProjectNo = !!(body.projectNo || body.ClientprojectNo);
+    if (!hasName || !hasClient || !hasSol || !hasClientProjectNo) {
+      return NextResponse.json({ error: 'Missing required fields: solProjectNo, clientId, name, projectNo' }, { status: 400 });
     }
 
     // Introspect Project columns to avoid inserting into non-existent columns
@@ -216,7 +219,7 @@ export async function POST(req) {
     const colSet = new Set((cols || []).map((r) => r.column_name || r.column_Name || r.COLUMN_NAME));
 
     const data = {
-      name: body.projectName,
+      name: body.name || body.projectName,
       description: body.description || null,
       clientId: Number(body.clientId),
       solTLId: body.solTLId ? Number(body.solTLId) : null,

@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
-import { cloudStorage } from "@/lib/cloudStorageService";
-import { getBucketName } from "@/lib/cloudStorage";
+import { getGCSStorage } from "@/lib/gcs";
 
 export const runtime = 'nodejs';
-const BUCKET_NAME = getBucketName();
+const GCS_BUCKET = process.env.GCS_BUCKET;
 
 export async function GET(req) {
   try {
@@ -81,35 +80,43 @@ export async function POST(req) {
         address: body.address || "",
         configuration: body.configurationData || {},
         ccListData: body.ccListData || [],
-        folderStructure: body.folderStructure || {},
+        // Ensure folderStructure exists and is JSON
+        folderStructure: body.folderStructure || {
+          name: body.name || "client",
+          children: [],
+        },
       },
     });
 
-    if (!BUCKET_NAME) {
-      console.warn("Cloud storage bucket not set; skipping folder creation.");
+    if (!GCS_BUCKET) {
+      console.warn("GCS_BUCKET not set; skipping GCS folder creation.");
     } else {
       try {
+        const storage = getGCSStorage();
         // build a safe prefix
         const safeName = (client.name || "client").replace(/[^\w\-]+/g, "-").toLowerCase();
         const folderName = `clients/${client.id}-${safeName}-${Date.now()}`;
         const placeholderPath = `${folderName}/.keep`;
 
-        await cloudStorage.uploadBuffer(placeholderPath, Buffer.from("", "utf8"), {
-          contentType: "application/x-empty"
-        });
+        // ensure bucket exists and we can access it
+        const bucket = storage.bucket(GCS_BUCKET);
+        // attempt to write a small placeholder object
+        const file = bucket.file(placeholderPath);
+        await file.save("", { contentType: "application/x-empty" });
 
-        // Persist the folder path in dbUrl for reference
-        const folderPrefix = `${folderName}/`;
+        // Do NOT rely on makePublic (may fail with Uniform bucket-level access).
+        // Persist the canonical gs:// prefix in dbUrl. Use signed URLs for access.
+        const gsPrefix = `gs://${GCS_BUCKET}/${folderName}/`;
 
         await prisma.client.update({
           where: { id: client.id },
-          data: { dbUrl: folderPrefix },
+          data: { dbUrl: gsPrefix },
         });
 
         const updated = await prisma.client.findUnique({ where: { id: client.id } });
         return NextResponse.json(updated);
-      } catch (cloudErr) {
-        console.error("Cloud storage error while creating folder:", cloudErr);
+      } catch (gcsErr) {
+        console.error("GCS error while creating folder:", gcsErr);
         // return created client even if GCS failed (dbUrl will be empty)
         return NextResponse.json(client);
       }
@@ -118,6 +125,8 @@ export async function POST(req) {
     return NextResponse.json(client);
   } catch (err) {
     console.error("❌ API error:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    const status = String(err.code) === 'P2002' ? 409 : 500; // unique constraint violation
+    const message = String(err.code) === 'P2002' ? 'Client with this email already exists' : err.message;
+    return NextResponse.json({ error: message }, { status });
   }
 }
