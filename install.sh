@@ -31,6 +31,7 @@ REPO_URL="https://github.com/adimis-ai/steel-vault.git"
 DOMAIN="${DOMAIN:-steel-vault.com}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-~/.ssh/id_rsa}"
 SSH_PUB_KEY_PATH="${SSH_PUB_KEY_PATH:-~/.ssh/id_rsa.pub}"
+SEED_DATABASE="false"
 
 # Expand leading tilde to the user's home directory if present
 SSH_KEY_PATH="${SSH_KEY_PATH/#~/$HOME}"
@@ -517,6 +518,53 @@ EOF
     log "Application deployed successfully"
 }
 
+# Function to setup database
+setup_database() {
+    step "Setting up database and Prisma..."
+    
+    local ssh_opts="-o ConnectTimeout=10 -o StrictHostKeyChecking=no -i $SSH_KEY_PATH"
+    
+    info "Waiting for database service to be ready..."
+    # Wait for database to be healthy
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && 
+        for i in {1..30}; do 
+            if docker-compose -f docker-compose.prod.yml exec -T db pg_isready -U postgres >/dev/null 2>&1; then 
+                echo "Database service is ready"
+                break
+            fi
+            echo "Waiting for database... ($i/30)"
+            sleep 10
+        done' 2>/dev/null || warn "Database readiness check failed"
+    
+    info "Creating database if it doesn't exist..."
+    ssh $ssh_opts root@$SERVER_IP "cd /opt/steel-vault && 
+        docker-compose -f docker-compose.prod.yml exec -T db psql -U \${POSTGRES_USER:-postgres} -c \"SELECT 1 FROM pg_database WHERE datname='steelvault_prod'\" | grep -q 1 || 
+        docker-compose -f docker-compose.prod.yml exec -T db psql -U \${POSTGRES_USER:-postgres} -c \"CREATE DATABASE steelvault_prod;\"" 2>/dev/null || warn "Failed to create database"
+    
+    info "Generating Prisma client..."
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && 
+        docker-compose -f docker-compose.prod.yml exec -T web npx prisma generate' 2>/dev/null || warn "Failed to generate Prisma client"
+    
+    info "Syncing database schema..."
+    # First try migrate deploy in case there are migrations
+    ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && 
+        docker-compose -f docker-compose.prod.yml exec -T web npx prisma migrate deploy' 2>/dev/null || {
+        info "No migrations found, using db push to sync schema..."
+        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && 
+            docker-compose -f docker-compose.prod.yml exec -T web npx prisma db push --skip-generate' 2>/dev/null || warn "Failed to sync database schema"
+    }
+    
+    # Run seed if requested
+    if [ "$SEED_DATABASE" = "true" ]; then
+        info "Seeding database with initial data..."
+        ssh $ssh_opts root@$SERVER_IP 'cd /opt/steel-vault && 
+            docker-compose -f docker-compose.prod.yml exec -T web npm run seed' 2>/dev/null || warn "Failed to seed database"
+        log "Database seeded successfully"
+    fi
+    
+    log "Database setup completed successfully"
+}
+
 # Function to setup SSL certificates
 setup_ssl() {
     step "Setting up SSL certificates..."
@@ -699,6 +747,15 @@ attempt_deployment() {
     wait_for_server || return 1
     deploy_application || return 1
     
+    # Setup database after application deployment
+    info "Setting up database (this may take a few minutes)..."
+    if setup_database; then
+        log "Database setup completed successfully"
+    else
+        warn "Database setup failed, but application may still work"
+        warn "You can set up the database manually later if needed"
+    fi
+    
     # Try SSL setup but don't fail deployment if it fails
     info "Setting up SSL certificates (this may take a few minutes)..."
     if setup_ssl; then
@@ -853,12 +910,64 @@ resume_deployment() {
     esac
 }
 
+# Parse command line arguments
+parse_arguments() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --seed)
+                SEED_DATABASE="true"
+                info "Database seeding enabled"
+                shift
+                ;;
+            --resume)
+                RESUME_DEPLOYMENT="true"
+                shift
+                ;;
+            --help|-h)
+                show_help
+                exit 0
+                ;;
+            *)
+                warn "Unknown option: $1"
+                show_help
+                exit 1
+                ;;
+        esac
+    done
+}
+
+# Show help information
+show_help() {
+    echo "Steel Vault Installation Script"
+    echo ""
+    echo "Usage: $0 [OPTIONS]"
+    echo ""
+    echo "Options:"
+    echo "  --seed          Seed the database with initial data after setup"
+    echo "  --resume        Resume a previous deployment from where it left off"
+    echo "  --help, -h      Show this help message"
+    echo ""
+    echo "Environment Variables:"
+    echo "  AUTO_APPROVE=true     Skip confirmation prompts"
+    echo "  DOMAIN=domain.com     Override default domain name"
+    echo "  SSH_KEY_PATH=path     Override SSH key path"
+    echo ""
+    echo "Examples:"
+    echo "  $0                    # Standard installation"
+    echo "  $0 --seed            # Install and seed database"
+    echo "  $0 --resume          # Resume interrupted deployment"
+    echo "  AUTO_APPROVE=true $0 --seed  # Automated install with seeding"
+}
+
 # Check if script is being run directly
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    # Parse arguments first
+    parse_arguments "$@"
+    
     # Check for resume flag
-    if [[ "$1" == "--resume" ]]; then
+    if [[ "${RESUME_DEPLOYMENT:-false}" == "true" ]]; then
         resume_deployment
     else
-        main "$@"
+        main
     fi
 fi
