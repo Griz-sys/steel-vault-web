@@ -746,6 +746,38 @@ export async function handlePublishJob(job, prisma) {
       projectId: payload.projectId,
       packageId: payload.packageId,
     });
+
+    // Create DocumentLog entry for drawing publishing operation
+    if (payload.clientId && payload.projectId && (result.created > 0 || result.superseded > 0)) {
+      try {
+        const logFileName = `drawings_publish_${new Date().toISOString().slice(0, 19).replace(/[:\-]/g, '')}.log`;
+        const logMessage = {
+          operation: 'publish_drawings',
+          processed: entries.length,
+          created: result.created,
+          superseded: result.superseded,
+          duration: `${duration}ms`,
+          packageId: payload.packageId,
+          timestamp: new Date().toISOString(),
+          drawings: entries.map(e => ({ drgNo: e.drgNo, revision: e.revision, category: e.category }))
+        };
+        
+        await prisma.documentLog.create({
+          data: {
+            fileName: logFileName,
+            clientId: Number(payload.clientId),
+            projectId: Number(payload.projectId),
+            storagePath: `operations/publish/${logFileName}`,
+            size: JSON.stringify(logMessage).length,
+            logType: "DRAWING_PUBLISH",
+          },
+        });
+        console.log(`[projectDrawingsJob] Created DocumentLog for drawing publish operation: ${result.created} created, ${result.superseded} superseded`);
+      } catch (logError) {
+        console.warn(`[projectDrawingsJob] Failed to create DocumentLog:`, logError?.message || logError);
+        // Non-critical, continue with processing
+      }
+    }
     
     return result;
   } catch (error) {

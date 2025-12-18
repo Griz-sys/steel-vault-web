@@ -9,6 +9,9 @@ export async function handleParseExcel(job, prisma) {
   const wb = XLSX.read(arr, { type: "array" });
   const ws = wb.Sheets[wb.SheetNames[0]];
   const data = XLSX.utils.sheet_to_json(ws, { header: 1 });
+  
+  // Calculate file size for logging
+  const fileSize = buf.length;
   const headerIndex = data.findIndex((row) =>
     row.some(
       (cell) => typeof cell === "string" && cell.toLowerCase().includes("dr no")
@@ -86,5 +89,31 @@ export async function handleParseExcel(job, prisma) {
     `[handleParseExcel] Parsed ${parsed.length} rows from Excel file for job ${job.id}: `,
     parsed.slice(0, 5)
   );
+
+  // Create DocumentLog entry for Excel parsing
+  if (payload.clientId && payload.projectId && payload.originalName) {
+    try {
+      // Clamp file size for Prisma Int field
+      let normSize = fileSize;
+      const INT_MAX = 2147483647;
+      if (normSize > INT_MAX) normSize = INT_MAX;
+
+      await prisma.documentLog.create({
+        data: {
+          fileName: payload.originalName,
+          clientId: Number(payload.clientId),
+          projectId: Number(payload.projectId),
+          storagePath: `processed/excel/${payload.originalName}`,
+          size: normSize,
+          logType: "EXCEL_PARSE",
+        },
+      });
+      console.log(`[handleParseExcel] Created DocumentLog for Excel file: ${payload.originalName}`);
+    } catch (logError) {
+      console.warn(`[handleParseExcel] Failed to create DocumentLog:`, logError?.message || logError);
+      // Non-critical, continue with processing
+    }
+  }
+
   return { rows: parsed };
 }

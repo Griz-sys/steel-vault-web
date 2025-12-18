@@ -69,13 +69,13 @@ export default function DocumentTable() {
         <SearchFilter
           data={documentLogs}
           searchFields={[
-            'fileName', 'uploadedAt', 'clientId', 'projectId', 'size'
+            'fileName', 'logType', 'uploadedAt', 'clientId', 'projectId', 'size'
           ]}
           onFilteredDataChange={setFilteredData}
         />
         <TableComponent
-          headers={['File Name', 'Uploaded At', 'Client ID', 'Project ID', 'Size']}
-          keys={['fileName', 'uploadedAt', 'clientId', 'projectId', 'size']}
+          headers={['File Name', 'Log Type', 'Uploaded At', 'Client ID', 'Project ID', 'Size']}
+          keys={['fileName', 'logType', 'uploadedAt', 'clientId', 'projectId', 'size']}
           data={filteredData}
           loading={loading}
           emptyTimeoutMs={8000}

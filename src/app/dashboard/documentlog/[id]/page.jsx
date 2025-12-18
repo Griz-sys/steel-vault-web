@@ -110,8 +110,15 @@ export default function DocumentLogPage() {
         customColumns={[
           {
             header: '',
-            render: (row) => (
-              row.storagePath ? (
+            render: (row) => {
+              // Check if this is a downloadable file or just an operational log
+              const isDownloadable = row.storagePath && 
+                !row.storagePath.startsWith('processed/') && 
+                !row.storagePath.startsWith('operations/') &&
+                row.logType !== 'EXCEL_PARSE' &&
+                row.logType !== 'DRAWING_PUBLISH';
+              
+              return isDownloadable ? (
                 <div style={{ minWidth: 120 }}>
                   <button
                     onClick={() => handleDownload(row)}
@@ -129,8 +136,14 @@ export default function DocumentLogPage() {
                     </div>
                   )}
                 </div>
-              ) : '-'
-            ),
+              ) : (
+                <span className="text-gray-500 italic">
+                  {row.logType === 'EXCEL_PARSE' ? 'Excel Parse Log' : 
+                   row.logType === 'DRAWING_PUBLISH' ? 'Publish Operation' : 
+                   'Not Available'}
+                </span>
+              );
+            },
           },
         ]}
       />
