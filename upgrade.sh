@@ -169,6 +169,12 @@ docker-compose -f docker-compose.prod.yml pull
 echo "🔄 Updating services..."
 docker-compose -f docker-compose.prod.yml up -d
 
+echo "🔄 Restarting nginx to refresh network connections..."
+docker-compose -f docker-compose.prod.yml restart nginx
+
+echo "⏳ Waiting for services to stabilize..."
+sleep 10
+
 echo "🧹 Cleaning up old images..."
 docker image prune -f
 
@@ -208,11 +214,25 @@ else
     echo "❌ Web service: Unhealthy"
 fi
 
+# Check nginx can connect to web service
+if docker exec steelvault_nginx wget -qO- --timeout=5 http://web:3000/api/health &>/dev/null; then
+    echo "✅ Nginx -> Web connectivity: Working"
+else
+    echo "❌ Nginx -> Web connectivity: Failed"
+fi
+
 # Check database connection
 if docker-compose -f docker-compose.prod.yml exec -T db pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-steelvault_prod} &>/dev/null; then
     echo "✅ Database: Healthy"
 else
     echo "❌ Database: Unhealthy"
+fi
+
+# Test external access
+if curl -f -k --connect-timeout 10 --max-time 20 "https://steel-vault.com/api/health" &>/dev/null; then
+    echo "✅ External HTTPS access: Working"
+else
+    echo "❌ External HTTPS access: Failed"
 fi
 EOF
 }
@@ -235,6 +255,9 @@ show_summary() {
     echo ""
     echo "🔄 To rollback (if needed):"
     echo "   ./upgrade.sh <previous-tag>"
+    echo ""
+    echo "🔧 If you see 502 Bad Gateway after upgrade:"
+    echo "   ssh root@$DROPLET_IP 'cd /opt/steel-vault && docker-compose -f docker-compose.prod.yml restart nginx'"
 }
 
 # Show usage information
