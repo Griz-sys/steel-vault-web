@@ -39,9 +39,23 @@ export const authOptions = {
           throw new Error("Missing email or password");
         }
 
+        // Dev-only hardcoded admin bypass for quick access
+        // Enabled by default in development; can be explicitly enabled elsewhere with ALLOW_ADMIN_SOL_BYPASS=true
+        if ((process.env.NODE_ENV !== 'production' || process.env.ALLOW_ADMIN_SOL_BYPASS === 'true') &&
+            credentials.email.toLowerCase() === 'admin@sol') {
+          console.info('[auth] Dev bypass: logging in as admin@sol');
+          return {
+            id: 'admin-sol',
+            email: 'admin@sol',
+            userType: 'admin',
+            name: 'Admin',
+            isBuiltInAdmin: true,
+          };
+        }
+
         // Built-in admin bypass (no DB required)
         // Override via env: BUILTIN_ADMIN_EMAIL, BUILTIN_ADMIN_PASSWORD, BUILTIN_ADMIN_NAME
-        const builtinEmail = (process.env.BUILTIN_ADMIN_EMAIL || 'admin@local').toLowerCase();
+        const builtinEmail = (process.env.BUILTIN_ADMIN_EMAIL || 'admin@sol').toLowerCase();
         const builtinPassword = process.env.BUILTIN_ADMIN_PASSWORD || 'admin';
         const builtinName = process.env.BUILTIN_ADMIN_NAME || 'Admin';
 

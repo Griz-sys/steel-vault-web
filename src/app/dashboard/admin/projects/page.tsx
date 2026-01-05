@@ -29,12 +29,18 @@ export default function AdminProjectsPage() {
   const filteredProjects = useMemo(() => {
     let list = projects;
     // If the current user is a team lead (and not admin), restrict visible projects
-    const isAdmin = String(currentUser?.userType || "").toLowerCase() === "admin";
+    const isAdmin =
+      String(currentUser?.userType || "").toLowerCase() === "admin";
     const rawType = String(currentUser?.userType || "").toLowerCase();
-    const looksLikeTL = rawType.includes("team") || rawType.includes("lead") || rawType === "tl";
-    const hasAssignment = currentUser ? list.some((p: any) => Number(p?.solTLId) === Number(currentUser.id)) : false;
+    const looksLikeTL =
+      rawType.includes("team") || rawType.includes("lead") || rawType === "tl";
+    const hasAssignment = currentUser
+      ? list.some((p: any) => Number(p?.solTLId) === Number(currentUser.id))
+      : false;
     if (currentUser && !isAdmin && (looksLikeTL || hasAssignment)) {
-      list = list.filter((p: any) => Number(p?.solTLId) === Number(currentUser.id));
+      list = list.filter(
+        (p: any) => Number(p?.solTLId) === Number(currentUser.id)
+      );
     }
     if (clientFilter)
       list = list.filter(
@@ -113,7 +119,8 @@ function ProjectRow({
   const [open, setOpen] = useState(false);
   const client = clientsMap ? clientsMap[String(project.clientId)] : null;
   const isAdmin = String(currentUser?.userType || "").toLowerCase() === "admin";
-  const isAssignedTL = currentUser && Number(project?.solTLId) === Number(currentUser.id);
+  const isAssignedTL =
+    currentUser && Number(project?.solTLId) === Number(currentUser.id);
   return (
     <div className="bg-white rounded-lg shadow-sm hover:shadow-md transition-shadow duration-150 overflow-hidden">
       <div className="p-4">
@@ -134,11 +141,23 @@ function ProjectRow({
           </div>
           <div className="flex items-center gap-2">
             <button
-              className={`text-sm px-2 py-1 rounded border ${isAdmin || isAssignedTL ? 'bg-sky-50 text-sky-700' : 'bg-gray-100 text-gray-400 cursor-not-allowed'}`}
-              onClick={() => { if (isAdmin || isAssignedTL) setOpen(!open); }}
+              className={`text-sm px-2 py-1 rounded border ${
+                isAdmin || isAssignedTL
+                  ? "bg-sky-50 text-sky-700"
+                  : "bg-gray-100 text-gray-400 cursor-not-allowed"
+              }`}
+              onClick={() => {
+                if (isAdmin || isAssignedTL) setOpen(!open);
+              }}
               aria-expanded={open}
               disabled={!(isAdmin || isAssignedTL)}
-              title={isAdmin || isAssignedTL ? (open ? 'Hide packages' : 'View packages') : 'You are not assigned to this project'}
+              title={
+                isAdmin || isAssignedTL
+                  ? open
+                    ? "Hide packages"
+                    : "View packages"
+                  : "You are not assigned to this project"
+              }
             >
               {open ? "Hide Packages" : "View Packages"}
             </button>
