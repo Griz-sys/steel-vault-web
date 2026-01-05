@@ -14,8 +14,9 @@ const ViewClient = () => {
     const fetchClients = async () => {
       const res = await fetch('/api/clients');
       const data = await res.json();
-      setClients(data);
-      setFilteredData(data);
+      const list = Array.isArray(data) ? data : [];
+      setClients(list);
+      setFilteredData(list);
     };
     fetchClients();
   }, []);

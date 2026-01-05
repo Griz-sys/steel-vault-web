@@ -18,8 +18,9 @@ const ViewUser = () => {
     const fetchUsers = async () => {
       const res = await fetch("/api/users");
       const data = await res.json();
-      setDbUsers(data);
-      setFilteredData(data);
+      const list = Array.isArray(data) ? data : [];
+      setDbUsers(list);
+      setFilteredData(list);
     };
     fetchUsers();
   }, []);

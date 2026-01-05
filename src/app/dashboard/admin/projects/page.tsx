@@ -8,7 +8,7 @@ const fetcher = (url: string) => fetch(url).then((r) => r.json());
 
 export default function AdminProjectsPage() {
   const { data: clientsData } = useSWR("/api/clients", fetcher);
-  const clients = clientsData ?? [];
+  const clients = Array.isArray(clientsData) ? clientsData : [];
   const clientsMap = (clients || []).reduce((acc: any, c: any) => {
     acc[String(c.id)] = c;
     return acc;
@@ -19,7 +19,7 @@ export default function AdminProjectsPage() {
     mutate: mutateProjects,
     isLoading: loadingProjects,
   } = useSWR("/api/projects", fetcher);
-  const projects = projectsData ?? [];
+  const projects = Array.isArray(projectsData) ? projectsData : [];
 
   const { user: currentUser, isLoading: loadingUser } = useCurrentUser();
 
@@ -162,7 +162,7 @@ function PackagesPanel({
     mutate,
     isLoading,
   } = useSWR(`/api/project-packages/${projectId}`, fetcher);
-  const packages = packagesData ?? [];
+  const packages = Array.isArray(packagesData) ? packagesData : [];
   const [modalOpen, setModalOpen] = useState(false);
 
   return (
