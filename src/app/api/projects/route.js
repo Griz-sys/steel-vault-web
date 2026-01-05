@@ -18,9 +18,8 @@ function serializeForJson(value) {
 }
 
 function generateProjectNo() {
-  const year = new Date().getFullYear();
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `EST${year}${rand}`;
+  // System-generated, user must not type this manually
+  return `PRJ-${Date.now()}`;
 }
 
 // GET all projects
@@ -205,13 +204,11 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const body = await req.json();
-    // Basic required field checks — only these fields are mandatory for creation
+    // Required: name and clientId. projectNo is generated server-side.
     const hasName = !!(body.projectName || body.name);
     const hasClient = body.clientId !== undefined && body.clientId !== null && body.clientId !== "";
-    const hasSol = !!body.solProjectNo;
-    const hasClientProjectNo = !!(body.projectNo || body.ClientprojectNo);
-    if (!hasName || !hasClient || !hasSol || !hasClientProjectNo) {
-      return NextResponse.json({ error: 'Missing required fields: solProjectNo, clientId, name, projectNo' }, { status: 400 });
+    if (!hasName || !hasClient) {
+      return NextResponse.json({ error: 'Missing required fields: clientId, name' }, { status: 400 });
     }
 
     // Introspect Project columns to avoid inserting into non-existent columns
@@ -244,9 +241,10 @@ export async function POST(req) {
       projectDataFolder: body.projectDataFolder || null,
       estimationRows: Array.isArray(body.estimationRows) ? body.estimationRows : [],
     };
-    if (colSet.has('projectNo')) {
-      data.projectNo = generateProjectNo();
-    }
+    // Respect system-generated projectNo
+    if (colSet.has('projectNo')) data.projectNo = generateProjectNo();
+    // If a solProjectNo column exists, store it (optional, not required)
+    if (colSet.has('solProjectNo')) data.solProjectNo = body.solProjectNo || null;
 
     const project = await prisma.project.create({ data });
 
