@@ -13,6 +13,20 @@ const nextConfig = {
     config.resolve.alias['@'] = path.resolve(__dirname, 'src');
     return config;
   },
+  async rewrites() {
+    const origin = process.env.NEXT_PUBLIC_API_ORIGIN;
+    const isDev = process.env.NODE_ENV === 'development';
+    if (isDev && origin) {
+      const trimmed = origin.endsWith('/') ? origin.slice(0, -1) : origin;
+      return [
+        {
+          source: '/api/:path*',
+          destination: `${trimmed}/api/:path*`,
+        },
+      ];
+    }
+    return [];
+  },
 };
 
 export default nextConfig;
