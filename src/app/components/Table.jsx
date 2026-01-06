@@ -123,20 +123,109 @@ const TableComponent = ({
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex justify-center mt-4 space-x-2">
-          <button onClick={() => handlePageChange(currentPage - 1)} disabled={currentPage === 1} className="px-3 py-1 bg-gray-200 text-gray-700 rounded disabled:opacity-50">
-            Prev
+        <div className="flex justify-center items-center mt-4 space-x-1">
+          <button 
+            onClick={() => handlePageChange(currentPage - 1)} 
+            disabled={currentPage === 1} 
+            className="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed transition"
+          >
+            Previous
           </button>
-          {[...Array(totalPages)].map((_, index) => (
-            <button
-              key={index}
-              onClick={() => handlePageChange(index + 1)}
-              className={`px-3 py-1 rounded ${currentPage === index + 1 ? 'bg-[#176993] text-white' : 'bg-gray-200 text-gray-700'}`}
-            >
-              {index + 1}
-            </button>
-          ))}
-          <button onClick={() => handlePageChange(currentPage + 1)} disabled={currentPage === totalPages} className="px-3 py-1 bg-gray-200 text-gray-700 rounded disabled:opacity-50">
+          
+          {(() => {
+            const pages = [];
+            const showEllipsisThreshold = 7; // Show ellipsis if total pages > 7
+            
+            if (totalPages <= showEllipsisThreshold) {
+              // Show all pages if total is small
+              for (let i = 1; i <= totalPages; i++) {
+                pages.push(
+                  <button
+                    key={i}
+                    onClick={() => handlePageChange(i)}
+                    className={`px-3 py-2 rounded transition ${
+                      currentPage === i 
+                        ? 'bg-[#176993] text-white font-semibold' 
+                        : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                    }`}
+                  >
+                    {i}
+                  </button>
+                );
+              }
+            } else {
+              // Smart pagination with ellipsis
+              // Always show: first page, last page, current page ± 1
+              const showFirst = currentPage > 3;
+              const showLast = currentPage < totalPages - 2;
+              
+              if (showFirst) {
+                pages.push(
+                  <button
+                    key={1}
+                    onClick={() => handlePageChange(1)}
+                    className="px-3 py-2 rounded bg-gray-200 text-gray-700 hover:bg-gray-300 transition"
+                  >
+                    1
+                  </button>
+                );
+                if (currentPage > 4) {
+                  pages.push(
+                    <span key="ellipsis-start" className="px-2 py-2 text-gray-500">
+                      ...
+                    </span>
+                  );
+                }
+              }
+              
+              // Show current page and neighbors
+              const start = Math.max(1, currentPage - 1);
+              const end = Math.min(totalPages, currentPage + 1);
+              
+              for (let i = start; i <= end; i++) {
+                pages.push(
+                  <button
+                    key={i}
+                    onClick={() => handlePageChange(i)}
+                    className={`px-3 py-2 rounded transition ${
+                      currentPage === i 
+                        ? 'bg-[#176993] text-white font-semibold' 
+                        : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                    }`}
+                  >
+                    {i}
+                  </button>
+                );
+              }
+              
+              if (showLast) {
+                if (currentPage < totalPages - 3) {
+                  pages.push(
+                    <span key="ellipsis-end" className="px-2 py-2 text-gray-500">
+                      ...
+                    </span>
+                  );
+                }
+                pages.push(
+                  <button
+                    key={totalPages}
+                    onClick={() => handlePageChange(totalPages)}
+                    className="px-3 py-2 rounded bg-gray-200 text-gray-700 hover:bg-gray-300 transition"
+                  >
+                    {totalPages}
+                  </button>
+                );
+              }
+            }
+            
+            return pages;
+          })()}
+          
+          <button 
+            onClick={() => handlePageChange(currentPage + 1)} 
+            disabled={currentPage === totalPages} 
+            className="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed transition"
+          >
             Next
           </button>
         </div>

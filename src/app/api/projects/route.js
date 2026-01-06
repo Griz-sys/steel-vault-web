@@ -68,6 +68,21 @@ export async function GET(req) {
       colSet.has('createdAt') ? `p."createdAt" AS "createdAt"` : `NULL AS "createdAt"`,
       colSet.has('solTLId') ? `p."solTLId" AS "solTLId"` : `NULL AS "solTLId"`,
       colSet.has('clientPm') ? `p."clientPm" AS "clientPm"` : `NULL AS "clientPm"`,
+      colSet.has('solProjectNo') ? `p."solProjectNo" AS "solProjectNo"` : `NULL AS "solProjectNo"`,
+      colSet.has('branch') ? `p."branch" AS "branch"` : `NULL AS "branch"`,
+      colSet.has('startDate') ? `p."startDate" AS "startDate"` : `NULL AS "startDate"`,
+      colSet.has('endDate') ? `p."endDate" AS "endDate"` : `NULL AS "endDate"`,
+      colSet.has('expectedCompletion') ? `p."expectedCompletion" AS "expectedCompletion"` : `NULL AS "expectedCompletion"`,
+      colSet.has('estimationDate') ? `p."estimationDate" AS "estimationDate"` : `NULL AS "estimationDate"`,
+      colSet.has('totalDays') ? `p."totalDays" AS "totalDays"` : `NULL AS "totalDays"`,
+      colSet.has('totalProjectHours') ? `p."totalProjectHours" AS "totalProjectHours"` : `NULL AS "totalProjectHours"`,
+      colSet.has('actualProjectHours') ? `p."actualProjectHours" AS "actualProjectHours"` : `NULL AS "actualProjectHours"`,
+      colSet.has('totalSheetQty') ? `p."totalSheetQty" AS "totalSheetQty"` : `NULL AS "totalSheetQty"`,
+      colSet.has('weightTonnage') ? `p."weightTonnage" AS "weightTonnage"` : `NULL AS "weightTonnage"`,
+      colSet.has('projectComplexity') ? `p."projectComplexity" AS "projectComplexity"` : `NULL AS "projectComplexity"`,
+      colSet.has('solJobNo') ? `p."solJobNo" AS "solJobNo"` : `NULL AS "solJobNo"`,
+      colSet.has('projectType') ? `p."projectType" AS "projectType"` : `NULL AS "projectType"`,
+      colSet.has('projectSubType') ? `p."projectSubType" AS "projectSubType"` : `NULL AS "projectSubType"`,
       // flatten joined fields and re-nest in JS
       `c."id" AS "client_id"`,
       `c."name" AS "client_name"`,
@@ -134,7 +149,9 @@ export async function GET(req) {
     const rows = await prisma.$queryRawUnsafe(query, ...params);
     const out = (rows || []).map((r) => ({
       id: r.id,
-      projectNo: r._projectNoRaw ?? null,
+      // Use explicit client project number for editing (not the chosen display fallback)
+      projectNo: r.client_project_no ?? null,
+      solProjectNo: r.solProjectNo ?? null,
       name: r.name ?? '',
       description: r.description ?? null,
       clientId: r.clientId ?? r.client_id ?? null,
@@ -144,6 +161,20 @@ export async function GET(req) {
       createdAt: r.createdAt ?? null,
       solTLId: r.solTLId ?? r.solTL_id ?? null,
       clientPm: r.clientPm ?? r.clientPM_id ?? null,
+      branch: r.branch ?? null,
+      startDate: r.startDate ?? null,
+      endDate: r.endDate ?? null,
+      expectedCompletion: r.expectedCompletion ?? null,
+      estimationDate: r.estimationDate ?? null,
+      totalDays: r.totalDays ?? null,
+      totalProjectHours: r.totalProjectHours ?? null,
+      actualProjectHours: r.actualProjectHours ?? null,
+      totalSheetQty: r.totalSheetQty ?? null,
+      weightTonnage: r.weightTonnage ?? null,
+      projectComplexity: r.projectComplexity ?? null,
+      solJobNo: r.solJobNo ?? null,
+      projectType: r.projectType ?? null,
+      projectSubType: r.projectSubType ?? null,
       // Expose legacy client project/job number directly
       ClientprojectNo: r.client_project_no ?? null,
       clientProjectNo: r.client_project_no ?? null,
@@ -204,11 +235,12 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const body = await req.json();
-    // Required: name and clientId. projectNo is generated server-side.
+    // Required: name, clientId, and solProjectNo (unique)
     const hasName = !!(body.projectName || body.name);
     const hasClient = body.clientId !== undefined && body.clientId !== null && body.clientId !== "";
-    if (!hasName || !hasClient) {
-      return NextResponse.json({ error: 'Missing required fields: clientId, name' }, { status: 400 });
+    const solProjectNo = typeof body.solProjectNo === 'string' ? body.solProjectNo.trim() : '';
+    if (!hasName || !hasClient || !solProjectNo) {
+      return NextResponse.json({ error: 'Missing required fields: clientId, name, solProjectNo' }, { status: 400 });
     }
 
     // Introspect Project columns to avoid inserting into non-existent columns
@@ -220,6 +252,7 @@ export async function POST(req) {
       description: body.description || null,
       clientId: Number(body.clientId),
       solTLId: body.solTLId ? Number(body.solTLId) : null,
+      clientPm: body.clientPm ? Number(body.clientPm) : null,
       estimationDate: body.estimationDate ? new Date(body.estimationDate) : null,
       startDate: body.startDate ? new Date(body.startDate) : null,
       endDate: body.endDate ? new Date(body.endDate) : null,
@@ -241,11 +274,18 @@ export async function POST(req) {
       projectDataFolder: body.projectDataFolder || null,
       estimationRows: Array.isArray(body.estimationRows) ? body.estimationRows : [],
     };
-    // Always set Prisma model field `projectNo` (mapped to DB column `ClientprojectNo`)
-    // This field is required in the Prisma schema.
-    data.projectNo = generateProjectNo();
-    // If a solProjectNo column exists, store it (optional, not required)
-    if (colSet.has('solProjectNo')) data.solProjectNo = body.solProjectNo || null;
+    // Respect user-provided Client Project Number if present; otherwise generate one.
+    const providedProjectNo = typeof body.projectNo === 'string' && body.projectNo.trim() ? body.projectNo.trim() : null;
+    data.projectNo = providedProjectNo || generateProjectNo();
+    // Enforce unique solProjectNo
+    if (colSet.has('solProjectNo')) {
+      // Pre-check to provide a clean 409 response before hitting DB unique constraint
+      const existing = await prisma.project.findFirst({ where: { solProjectNo } });
+      if (existing) {
+        return NextResponse.json({ error: 'SOL Project No already exists' }, { status: 409 });
+      }
+      data.solProjectNo = solProjectNo;
+    }
 
     const project = await prisma.project.create({ data });
 

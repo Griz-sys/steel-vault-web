@@ -270,17 +270,29 @@ function AddPackageModal({
     };
     try {
       setSaving(true);
-      const res = await fetch("/api/project-packages", {
+      // First try the endpoint used by existing deployments
+      let res = await fetch("/api/project-packages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error("Failed to create package");
+      if (!res.ok) {
+        // Fallback to /api/packages for environments that expose only that route
+        res = await fetch("/api/packages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      }
+      if (!res.ok) {
+        const t = await res.text().catch(() => "");
+        throw new Error(t || "Failed to create package");
+      }
       await res.json();
       onAdded();
     } catch (err) {
       console.error(err);
-      alert("Error creating package");
+      alert(String(err?.message || "Error creating package"));
     } finally {
       setSaving(false);
     }

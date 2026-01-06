@@ -42,10 +42,18 @@ export async function DELETE(req, context) {
   try {
     const params = await context.params;
     const id = Number(params.id);
+    
+    // Check if user exists
+    const exists = await prisma.user.findUnique({ where: { id } });
+    if (!exists) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    
     const deleted = await prisma.user.delete({ where: { id } });
     return NextResponse.json(deleted);
   } catch (err) {
     console.error("❌ Users DELETE error:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    const status = String(err.code) === 'P2025' ? 404 : String(err.code) === 'P2003' ? 409 : 500;
+    return NextResponse.json({ error: err.message }, { status });
   }
 }

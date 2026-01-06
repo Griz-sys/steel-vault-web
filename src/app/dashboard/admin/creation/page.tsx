@@ -96,7 +96,7 @@ export default function AdminConsole() {
   }
 
   // Placeholder handlers
-  const handleEdit = (type, id) => {
+  const handleEdit = async (type, id) => {
     const findItem = (list) =>
       list.find((x) => String(x.id) === String(id)) || null;
     if (type === "client") {
@@ -104,8 +104,22 @@ export default function AdminConsole() {
       setOpenAddClient(true);
     }
     if (type === "project") {
-      setEditProject(findItem(projectsList));
-      setOpenAdd(true);
+      try {
+        const res = await fetch(`/api/projects/${id}`);
+        if (res.ok) {
+          const data = await res.json();
+          setEditProject(data);
+          setOpenAdd(true);
+        } else {
+          const fallback = findItem(projectsList);
+          setEditProject(fallback);
+          setOpenAdd(true);
+        }
+      } catch (e) {
+        const fallback = findItem(projectsList);
+        setEditProject(fallback);
+        setOpenAdd(true);
+      }
     }
     if (type === "tl") {
       setEditTL(findItem(tlsList));
@@ -121,26 +135,42 @@ export default function AdminConsole() {
     type: "client" | "project" | "tl" | "clientpm",
     id: string | number | bigint
   ) => {
+    console.log(`Delete called: type=${type}, id=${id}, id type=${typeof id}`);
+    
+    if (!confirm(`Are you sure you want to delete this ${type}?`)) {
+      return;
+    }
+    
     const routeBase =
       type === "client"
         ? "/api/clients"
         : type === "project"
         ? "/api/projects"
         : "/api/users";
-    const res = await fetch(`${routeBase}/${id}`, { method: "DELETE" });
-    if (!res.ok) {
-      let msg = "Delete failed";
-      try {
+    
+    const url = `${routeBase}/${id}`;
+    console.log(`DELETE request to: ${url}`);
+    
+    try {
+      const res = await fetch(url, { method: "DELETE" });
+      console.log(`DELETE response status: ${res.status}`);
+      
+      if (!res.ok) {
         const data = await res.json();
-        if (data?.error) msg = data.error;
-      } catch {}
-      // Simple popup to inform user (foreign key constraints etc.)
-      alert(`Cannot delete: ${msg}`);
+        console.error('DELETE failed:', data);
+        alert(`Cannot delete: ${data.error || "Unknown error"}`);
+        return;
+      }
+      
+      // Refresh the appropriate list
+      if (type === "client") await mutateClients();
+      if (type === "project") await mutateProjects();
+      if (type === "tl") await mutateTls();
+      if (type === "clientpm") await mutateClientPMs();
+    } catch (err) {
+      console.error('DELETE exception:', err);
+      alert(`Error: ${err.message || "Unknown error"}`);
     }
-    if (type === "client") mutateClients();
-    if (type === "project") mutateProjects();
-    if (type === "tl") mutateTls();
-    if (type === "clientpm") mutateClientPMs();
   };
 
   // Filter helpers

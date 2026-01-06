@@ -9,6 +9,25 @@ function serializeBigInt(data) {
   );
 }
 
+export async function GET(req, context) {
+  try {
+    const params = await context.params;
+    const id = BigInt(params.id);
+    const project = await prisma.project.findUnique({
+      where: { id },
+      include: {
+        client: { select: { id: true, name: true } },
+        solTL: { select: { id: true, name: true, userType: true } },
+      },
+    });
+    if (!project) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    return NextResponse.json(serializeBigInt(project));
+  } catch (err) {
+    console.error("❌ Projects GET by id error:", err);
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
+}
+
 export async function PATCH(req, context) {
   try {
     const params = await context.params;
@@ -68,23 +87,36 @@ export async function PATCH(req, context) {
 export async function DELETE(req, context) {
   try {
     const params = await context.params;
+    console.log('DELETE project params:', params);
     const id = BigInt(params.id);
+    console.log('DELETE project BigInt id:', id);
 
-    // Cascade delete dependents to satisfy FK constraints
-    await prisma.$transaction([
+    // Check if project exists first
+    const exists = await prisma.project.findUnique({ where: { id } });
+    console.log('Project exists?', exists ? 'YES' : 'NO');
+    
+    if (!exists) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+    }
+
+    // Cascade delete dependents and project in a single transaction
+    const result = await prisma.$transaction([
       prisma.documentLog.deleteMany({ where: { projectId: id } }),
       prisma.projectDrawing.deleteMany({ where: { projectId: id } }),
       prisma.upload.deleteMany({ where: { projectId: id } }),
       prisma.projectPackage.deleteMany({ where: { projectid: id } }),
       prisma.projectRFI.deleteMany({ where: { projectid: id } }),
+      prisma.project.delete({ where: { id } }),
     ]);
-
-    const deleted = await prisma.project.delete({ where: { id } });
-    return NextResponse.json(serializeBigInt(deleted));
+    
+    console.log('DELETE project success');
+    return NextResponse.json({ success: true });
   } catch (err) {
     console.error("❌ Projects DELETE error:", err);
-    // Return 409 for FK violations
-    const status = String(err.code) === 'P2003' ? 409 : 500;
+    console.error("Error code:", err.code);
+    console.error("Error message:", err.message);
+    // Return 409 for FK violations, 404 if not found
+    const status = String(err.code) === 'P2003' ? 409 : String(err.code) === 'P2025' ? 404 : 500;
     return NextResponse.json({ error: err.message }, { status });
   }
 }

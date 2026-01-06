@@ -24,6 +24,34 @@ const nextConfig = {
           source: '/api/auth/:path*',
           destination: '/api/auth/:path*',
         },
+        // Keep job polling local to avoid mismatched DBs and 404s
+        {
+          source: '/api/jobs/:path*',
+          destination: '/api/jobs/:path*',
+        },
+        // Keep packages endpoints local while developing
+        {
+          source: '/api/packages/:path*',
+          destination: '/api/packages/:path*',
+        },
+        {
+          source: '/api/project-packages/:path*',
+          destination: '/api/project-packages/:path*',
+        },
+        // Keep projects local for CRUD operations
+        {
+          source: '/api/projects/:path*',
+          destination: '/api/projects/:path*',
+        },
+        // Keep clients and users local for CRUD operations
+        {
+          source: '/api/clients/:path*',
+          destination: '/api/clients/:path*',
+        },
+        {
+          source: '/api/users/:path*',
+          destination: '/api/users/:path*',
+        },
         // Proxy all other API routes to the configured origin for local dev
         {
           source: '/api/:path*',

@@ -55,7 +55,7 @@ model User {
 model Project {
   id                 BigInt           @id @default(autoincrement())
   projectNo          String           @map("ClientprojectNo")
-  solProjectNo       String
+  solProjectNo       String           @unique
   name               String
   description        String?
   clientId           Int

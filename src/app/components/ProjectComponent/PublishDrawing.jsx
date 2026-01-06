@@ -11,6 +11,25 @@ import { saveAs } from "file-saver";
 
 const safeArr = (v) => (Array.isArray(v) ? v : []);
 
+// Browser-safe ArrayBuffer → base64
+const toBase64 = (arrayBuffer) => {
+  try {
+    // Prefer Buffer when available (Next.js/webpack may polyfill)
+    if (typeof Buffer !== "undefined") {
+      return Buffer.from(arrayBuffer).toString("base64");
+    }
+  } catch {}
+  // Fallback: convert ArrayBuffer to binary string then btoa
+  const bytes = new Uint8Array(arrayBuffer);
+  let binary = "";
+  const chunkSize = 0x8000; // avoid call stack limits
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode.apply(null, chunk);
+  }
+  return btoa(binary);
+};
+
 // Robust matcher: does a project belong to a given client id?
 // Checks multiple common field variants to be resilient to schema drift.
 const matchesClient = (proj, clientId) => {
@@ -318,6 +337,20 @@ const PublishDrawing = () => {
   const pdfDrawingsInputRef = useRef(null);
   const extrasUploadRef = useRef(null);
   const modelInputRef = useRef(null);
+  const pollTimersRef = useRef(new Set());
+
+  // Cleanup any pending poll timers on unmount
+  React.useEffect(() => {
+    return () => {
+      try {
+        const timers = pollTimersRef.current;
+        if (timers && timers.size) {
+          timers.forEach((id) => clearTimeout(id));
+          timers.clear()
+        }
+      } catch {}
+    };
+  }, []);
 
   // Strict step-order guards
   const canSelectProject =
@@ -962,41 +995,59 @@ const PublishDrawing = () => {
 
       // Enqueue parse-excel job on server so CPU parsing is offloaded to worker
       files.forEach(async (file) => {
-        // Always enqueue parse-excel; worker does parsing on server
-        const arrayBuffer = await file.arrayBuffer();
-        const b64 = Buffer.from(arrayBuffer).toString("base64");
-        const payload = {
-          projectId: selectedProjectId,
-          clientId: selectedClientId,
-          originalName: file.name,
-          uploaderId: user?.id || null,
-          fileBase64: b64,
-        };
-        const resp = await fetch("/api/jobs/enqueue", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "parse-excel", payload }),
-        });
-        if (!resp.ok) throw new Error("Failed to enqueue parse job");
-        const { jobId } = await resp.json();
-        // Poll job status until succeeded or failed. Accept `{ job }` or top-level job.
-        const poll = async () => {
-          const s = await fetch(`/api/jobs/${jobId}`);
-          if (!s.ok) throw new Error("Job status fetch failed");
-          const js = await s.json();
-          const job = js && js.job ? js.job : js;
-          if (!job) throw new Error("No job");
-          if (job.status === "succeeded") {
-            const rows = job.result?.rows || [];
-            setExcelFileData((prev) => [...prev, ...rows]);
-            return;
-          }
-          if (job.status === "failed") {
-            throw new Error(job.error || "Parse job failed");
-          }
-          setTimeout(poll, 1000);
-        };
-        poll();
+        try {
+          // Always enqueue parse-excel; worker does parsing on server
+          const arrayBuffer = await file.arrayBuffer();
+          const b64 = toBase64(arrayBuffer);
+          const payload = {
+            projectId: selectedProjectId,
+            clientId: selectedClientId,
+            originalName: file.name,
+            uploaderId: user?.id || null,
+            fileBase64: b64,
+          };
+          const resp = await fetch("/api/jobs/enqueue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type: "parse-excel", payload }),
+          });
+          if (!resp.ok) throw new Error("Failed to enqueue parse job");
+          const { jobId } = await resp.json();
+
+          // Robust poll with max attempts and cancellation
+          let attempts = 0;
+          const maxAttempts = 60; // ~1 minute
+          const poll = async () => {
+            attempts++;
+            try {
+              const s = await fetch(`/api/jobs/${jobId}`);
+              if (!s.ok) throw new Error("Job status fetch failed");
+              const js = await s.json();
+              const job = js && js.job ? js.job : js;
+              if (!job) throw new Error("No job");
+              if (job.status === "succeeded") {
+                const rows = job.result?.rows || [];
+                setExcelFileData((prev) => [...prev, ...rows]);
+                return; // done
+              }
+              if (job.status === "failed") {
+                throw new Error(job.error || "Parse job failed");
+              }
+              if (attempts >= maxAttempts) {
+                throw new Error("Parse job timed out");
+              }
+              const id = setTimeout(poll, 1000);
+              pollTimersRef.current.add(id);
+            } catch (err) {
+              console.warn("[PublishDrawing] poll error", err?.message || err);
+              alert(err?.message || "Excel parse failed");
+            }
+          };
+          poll();
+        } catch (err) {
+          console.warn("[PublishDrawing] enqueue parse-excel failed", err?.message || err);
+          alert(err?.message || "Failed to process Excel file");
+        }
       });
     },
     [drawings.length, selectedClientId, selectedProjectId, selectedPackageId]

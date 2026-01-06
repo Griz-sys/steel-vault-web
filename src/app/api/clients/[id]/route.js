@@ -18,10 +18,18 @@ export async function PATCH(req, { params }) {
 export async function DELETE(req, { params }) {
   try {
     const id = Number(params.id);
+    
+    // Check if client exists
+    const exists = await prisma.client.findUnique({ where: { id } });
+    if (!exists) {
+      return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+    }
+    
     const deleted = await prisma.client.delete({ where: { id } });
     return NextResponse.json(deleted);
   } catch (err) {
     console.error("❌ Clients DELETE error:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    const status = String(err.code) === 'P2025' ? 404 : String(err.code) === 'P2003' ? 409 : 500;
+    return NextResponse.json({ error: err.message }, { status });
   }
 }

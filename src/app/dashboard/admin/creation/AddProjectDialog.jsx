@@ -76,23 +76,76 @@ export function AddProjectDialog({
     projectSubType: "",
   });
 
-  // Prefill if editing
+  // Reset form on open for Add New; populate for Edit
+  const initialBlank = {
+    projectNo: "",
+    solProjectNo: "",
+    name: "",
+    description: "",
+    clientId: "",
+    solTLId: "",
+    clientPm: "",
+    status: "",
+    priority: "",
+    progress: "",
+    branch: "",
+    startDate: "",
+    endDate: "",
+    expectedCompletion: "",
+    estimationDate: "",
+    totalDays: "",
+    totalProjectHours: "",
+    actualProjectHours: "",
+    totalSheetQty: "",
+    weightTonnage: "",
+    projectComplexity: "",
+    solJobNo: "",
+    projectType: "",
+    projectSubType: "",
+  };
+
   useEffect(() => {
-    if (initialData) {
-      // Map nested objects to simple id fields if present
+    if (!dialogOpen) return;
+    if (isEdit && initialData) {
       const mapped = {
-        ...initialData,
+        projectNo: initialData.projectNo ?? "",
+        solProjectNo: initialData.solProjectNo ?? "",
+        name: initialData.name ?? "",
+        description: initialData.description ?? "",
         clientId: initialData.clientId ?? (initialData.client ? initialData.client.id : ""),
         solTLId: initialData.solTLId ?? (initialData.solTL ? initialData.solTL.id : ""),
         clientPm: initialData.clientPm ?? (initialData.clientPM ? initialData.clientPM.id : ""),
+        status: initialData.status ?? "",
+        priority: initialData.priority ?? "",
+        progress: initialData.progress ?? "",
+        branch: initialData.branch ?? "",
+        totalDays: initialData.totalDays ?? "",
+        totalProjectHours: initialData.totalProjectHours ?? "",
+        actualProjectHours: initialData.actualProjectHours ?? "",
+        totalSheetQty: initialData.totalSheetQty ?? "",
+        weightTonnage: initialData.weightTonnage ?? "",
+        projectComplexity: initialData.projectComplexity ?? "",
+        solJobNo: initialData.solJobNo ?? "",
+        projectType: initialData.projectType ?? "",
+        projectSubType: initialData.projectSubType ?? "",
+        startDate: initialData.startDate ? formatDate(initialData.startDate) : "",
+        endDate: initialData.endDate ? formatDate(initialData.endDate) : "",
+        expectedCompletion: initialData.expectedCompletion ? formatDate(initialData.expectedCompletion) : "",
+        estimationDate: initialData.estimationDate ? formatDate(initialData.estimationDate) : "",
       };
-      setFormData((fd) => ({ ...fd, ...mapped }));
-      if (initialData.startDate) setStartDateState(new Date(initialData.startDate));
-      if (initialData.endDate) setEndDateState(new Date(initialData.endDate));
-      if (initialData.expectedCompletion) setExpectedCompletion(new Date(initialData.expectedCompletion));
-      if (initialData.estimationDate) setEstimationDate(new Date(initialData.estimationDate));
+      setFormData(mapped);
+      setStartDateState(initialData.startDate ? new Date(initialData.startDate) : null);
+      setEndDateState(initialData.endDate ? new Date(initialData.endDate) : null);
+      setExpectedCompletion(initialData.expectedCompletion ? new Date(initialData.expectedCompletion) : null);
+      setEstimationDate(initialData.estimationDate ? new Date(initialData.estimationDate) : null);
+    } else {
+      setFormData({ ...initialBlank });
+      setStartDateState(null);
+      setEndDateState(null);
+      setExpectedCompletion(null);
+      setEstimationDate(null);
     }
-  }, [initialData]);
+  }, [dialogOpen, isEdit, initialData]);
 
   // Load real lists from server
   useEffect(() => {
@@ -213,8 +266,10 @@ export function AddProjectDialog({
               {/* Top Section */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-gray-600 mb-1">Client Project No</label>
-                  <input name="projectNo" value={safe('projectNo')} onChange={handleChange} className="w-full px-3 py-2 border rounded" />
+                  <label className="block text-xs text-gray-600 mb-1">
+                    Client Project No <span className="text-red-600">*</span>
+                  </label>
+                  <input name="projectNo" value={safe('projectNo')} onChange={handleChange} required className="w-full px-3 py-2 border rounded" />
                 </div>
                 <div>
                   <label className="block text-xs text-gray-600 mb-1">SOL Project No *</label>
