@@ -19,6 +19,12 @@ const nextConfig = {
     if (isDev && origin) {
       const trimmed = origin.endsWith('/') ? origin.slice(0, -1) : origin;
       return [
+        // Do NOT proxy NextAuth endpoints; they must be handled locally to keep cookies/session valid
+        {
+          source: '/api/auth/:path*',
+          destination: '/api/auth/:path*',
+        },
+        // Proxy all other API routes to the configured origin for local dev
         {
           source: '/api/:path*',
           destination: `${trimmed}/api/:path*`,

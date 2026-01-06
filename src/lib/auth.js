@@ -12,7 +12,7 @@ const ensureNextAuthUrl = () => {
       ? deployedHost
       : `https://${deployedHost}`
     : process.env.NODE_ENV === "development"
-      ? "http://localhost:3001"
+      ? "http://localhost:3000"
       : "http://localhost:3000";
 
   process.env.NEXTAUTH_URL = fallback;

@@ -241,8 +241,9 @@ export async function POST(req) {
       projectDataFolder: body.projectDataFolder || null,
       estimationRows: Array.isArray(body.estimationRows) ? body.estimationRows : [],
     };
-    // Respect system-generated projectNo
-    if (colSet.has('projectNo')) data.projectNo = generateProjectNo();
+    // Always set Prisma model field `projectNo` (mapped to DB column `ClientprojectNo`)
+    // This field is required in the Prisma schema.
+    data.projectNo = generateProjectNo();
     // If a solProjectNo column exists, store it (optional, not required)
     if (colSet.has('solProjectNo')) data.solProjectNo = body.solProjectNo || null;
 
