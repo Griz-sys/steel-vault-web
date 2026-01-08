@@ -3,31 +3,27 @@
   scripts/clear_storage.js
 
   Usage (PowerShell):
-    # For GCS:
-    $env:GOOGLE_APPLICATION_CREDENTIALS='C:\path\to\cred.json';
-    $env:GCS_BUCKET='your-bucket';
-    # For DigitalOcean:
-    $env:NEXT_PUBLIC_CLOUD_PROVIDER='digitalocean';
-    $env:DO_ACCESS_KEY='your-key';
-    $env:DO_SECRET_KEY='your-secret';
-    $env:DO_BUCKET='your-space';
+    # For AWS S3:
+    $env:AWS_ACCESS_KEY_ID='your-key';
+    $env:AWS_SECRET_ACCESS_KEY='your-secret';
+    $env:AWS_S3_BUCKET='your-bucket';
+    $env:AWS_REGION='us-east-1';
     # Common:
     $env:CONFIRM='YES';
-    $env:CLEAR_GCS='true';
+    $env:CLEAR_S3='true';
     $env:CLEAR_DB='true';
     node scripts/clear_storage.js
 
-  Safety: must set CONFIRM=YES and set CLEAR_GCS and/or CLEAR_DB to 'true'.
+  Safety: must set CONFIRM=YES and set CLEAR_S3 and/or CLEAR_DB to 'true'.
 */
 
-const { Storage } = require('@google-cloud/storage');
 const { S3Client, ListObjectsV2Command, DeleteObjectsCommand } = require('@aws-sdk/client-s3');
 const { PrismaClient } = require('@prisma/client');
-const { getCloudProvider, getGCSStorage, getS3Client, getBucketName } = require('../src/lib/cloudStorage.js');
+const { getS3Client, getBucketName } = require('../src/lib/cloudStorage.js');
 
 async function main() {
   const CONFIRM = String(process.env.CONFIRM || '').toUpperCase();
-  const doGcs = String(process.env.CLEAR_GCS || '').toLowerCase() === 'true';
+  const doS3 = String(process.env.CLEAR_S3 || '').toLowerCase() === 'true';
   const doDb = String(process.env.CLEAR_DB || '').toLowerCase() === 'true';
 
   if (CONFIRM !== 'YES') {
@@ -35,87 +31,88 @@ async function main() {
     process.exit(1);
   }
 
-  if (!doGcs && !doDb) {
-    console.error('Nothing to do. Set CLEAR_GCS=true and/or CLEAR_DB=true. Exiting.');
+  if (!doS3 && !doDb) {
+    console.error('Nothing to do. Set CLEAR_S3=true and/or CLEAR_DB=true. Exiting.');
     process.exit(1);
   }
 
-  if (doGcs) {
+  if (doS3) {
     const bucketName = getBucketName();
-    const provider = getCloudProvider();
     if (!bucketName) {
-      console.error('Cloud storage bucket not set; cannot clear storage.');
+      console.error('AWS_S3_BUCKET not set; cannot clear storage.');
       process.exit(1);
     }
 
-    console.log(`Connecting to ${provider} bucket: ${bucketName}`);
+    console.log(`Connecting to S3 bucket: ${bucketName}`);
     
-    if (provider === 'digitalocean') {
-      const s3 = getS3Client();
-      
-      // List and delete objects from DigitalOcean Spaces
+    const s3 = getS3Client();
+    
+    // List and delete objects from S3
+    let continuationToken = undefined;
+    let totalDeleted = 0;
+    
+    do {
       const listCommand = new ListObjectsV2Command({
         Bucket: bucketName,
-        MaxKeys: 1000
+        MaxKeys: 1000,
+        ContinuationToken: continuationToken
       });
       
       const result = await s3.send(listCommand);
       const objects = result.Contents || [];
-      console.log(`Found ${objects.length} objects in bucket ${bucketName}.`);
       
       if (objects.length === 0) {
-        console.log('No objects to delete.');
-      } else {
-        const deleteParams = {
-          Bucket: bucketName,
-          Delete: {
-            Objects: objects.map(obj => ({ Key: obj.Key }))
-          }
-        };
-        
-        await s3.send(new DeleteObjectsCommand(deleteParams));
-        console.log(`Deleted ${objects.length} objects from ${provider}.`);
+        console.log('No more objects to delete.');
+        break;
       }
-    } else {
-      const storage = getGCSStorage();
-      const bucket = storage.bucket(bucketName);
-
-    // list files
-    const [files] = await bucket.getFiles({ autoPaginate: true });
-    console.log(`Found ${files.length} objects in bucket ${bucketName}.`);
-    if (files.length === 0) {
-      console.log('No objects to delete.');
-    } else {
-      for (const file of files) {
-        try {
-          console.log(`Deleting gs://${bucketName}/${file.name}`);
-          await file.delete();
-        } catch (err) {
-          console.error(`Failed to delete ${file.name}:`, err.message || err);
+      
+      console.log(`Found ${objects.length} objects in bucket ${bucketName}.`);
+      
+      const deleteParams = {
+        Bucket: bucketName,
+        Delete: {
+          Objects: objects.map(obj => ({ Key: obj.Key })),
+          Quiet: false
         }
-      }
-      console.log('GCS cleanup complete.');
-    }
+      };
+      
+      const deleteResult = await s3.send(new DeleteObjectsCommand(deleteParams));
+      const deleted = deleteResult.Deleted?.length || 0;
+      totalDeleted += deleted;
+      console.log(`Deleted ${deleted} objects from S3.`);
+      
+      continuationToken = result.NextContinuationToken;
+    } while (continuationToken);
+    
+    console.log(`S3 cleanup complete. Total deleted: ${totalDeleted}`);
   }
 
   if (doDb) {
-    console.log('Connecting to database and clearing documentLog table...');
+    console.log('Clearing database tables...');
     const prisma = new PrismaClient();
     try {
-      // use deleteMany to avoid raw SQL on providers that restrict TRUNCATE
-      const deleted = await prisma.documentLog.deleteMany({});
-      console.log(`Deleted ${deleted.count} rows from documentLog.`);
+      // Delete in order to respect foreign key constraints
+      await prisma.documentLog.deleteMany({});
+      console.log('Deleted all DocumentLog entries.');
+      
+      await prisma.upload.deleteMany({});
+      console.log('Deleted all Upload entries.');
+      
+      await prisma.job.deleteMany({});
+      console.log('Deleted all Job entries.');
+      
+      console.log('Database cleanup complete.');
     } catch (err) {
-      console.error('Failed to clear documentLog via Prisma:', err.message || err);
+      console.error('Database cleanup failed:', err.message || err);
     } finally {
       await prisma.$disconnect();
     }
   }
 
-  console.log('Done.');
+  console.log('All cleanup complete.');
 }
 
-main().catch((err) => {
+main().catch(err => {
   console.error('Script failed:', err);
   process.exit(1);
 });

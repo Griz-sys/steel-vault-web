@@ -50,6 +50,21 @@ export async function GET(req) {
     const documentLogs = await prisma.documentLog.findMany({
       where,
       orderBy: { uploadedAt: 'desc' },
+      include: {
+        project: {
+          select: {
+            name: true,
+            projectNo: true,
+            solProjectNo: true,
+          },
+        },
+        client: {
+          select: {
+            name: true,
+            companyName: true,
+          },
+        },
+      },
     });
 
     // Serialize BigInt values (Prisma may return BigInt for BigInt columns)

@@ -117,6 +117,7 @@ export async function handleUploadJob(job, prisma) {
   let record;
   try {
     const actualLogType = alreadyExists ? 'NAVIGATE_EXISTING' : logType;
+    const issueDate = new Date().toISOString().split('T')[0]; // Current date in YYYY-MM-DD format
     record = await prisma.documentLog.create({
       data: {
         fileName,
@@ -125,6 +126,7 @@ export async function handleUploadJob(job, prisma) {
         storagePath: objectPath,
         size: normSize,
         logType: actualLogType,
+        issueDate: new Date(issueDate), // Set issue date to current date
       },
     });
   } catch (e) {

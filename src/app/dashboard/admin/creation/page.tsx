@@ -136,39 +136,39 @@ export default function AdminConsole() {
     id: string | number | bigint
   ) => {
     console.log(`Delete called: type=${type}, id=${id}, id type=${typeof id}`);
-    
+
     if (!confirm(`Are you sure you want to delete this ${type}?`)) {
       return;
     }
-    
+
     const routeBase =
       type === "client"
         ? "/api/clients"
         : type === "project"
         ? "/api/projects"
         : "/api/users";
-    
+
     const url = `${routeBase}/${id}`;
     console.log(`DELETE request to: ${url}`);
-    
+
     try {
       const res = await fetch(url, { method: "DELETE" });
       console.log(`DELETE response status: ${res.status}`);
-      
+
       if (!res.ok) {
         const data = await res.json();
-        console.error('DELETE failed:', data);
+        console.error("DELETE failed:", data);
         alert(`Cannot delete: ${data.error || "Unknown error"}`);
         return;
       }
-      
+
       // Refresh the appropriate list
       if (type === "client") await mutateClients();
       if (type === "project") await mutateProjects();
       if (type === "tl") await mutateTls();
       if (type === "clientpm") await mutateClientPMs();
     } catch (err) {
-      console.error('DELETE exception:', err);
+      console.error("DELETE exception:", err);
       alert(`Error: ${err.message || "Unknown error"}`);
     }
   };

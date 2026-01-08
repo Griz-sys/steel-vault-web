@@ -1,229 +1,186 @@
 import { 
-  getCloudProvider, 
-  getGCSStorage, 
-  getS3Client, 
-  getBucketName 
-} from './cloudStorage.js';
-import { 
+  S3Client,
   PutObjectCommand, 
   GetObjectCommand, 
   HeadObjectCommand, 
   DeleteObjectCommand 
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { getS3Client, getBucketName } from './cloudStorage.js';
 import { Readable, PassThrough } from 'stream';
 import { pipeline } from 'stream/promises';
 
 export class CloudStorageService {
   constructor() {
-    this.provider = getCloudProvider();
+    this.provider = 's3'; // Migrated to AWS S3
     this.bucketName = getBucketName();
+    
+    if (!this.bucketName) {
+      throw new Error('AWS_S3_BUCKET environment variable is not set');
+    }
   }
 
   async exists(objectPath) {
-    if (this.provider === 'digitalocean') {
-      const s3 = getS3Client();
-      try {
-        await s3.send(new HeadObjectCommand({
-          Bucket: this.bucketName,
-          Key: objectPath
-        }));
-        return true;
-      } catch (error) {
-        if (error.name === 'NotFound' || error.$metadata?.httpStatusCode === 404) {
-          return false;
-        }
-        throw error;
+    const s3 = getS3Client();
+    try {
+      await s3.send(new HeadObjectCommand({
+        Bucket: this.bucketName,
+        Key: objectPath
+      }));
+      return true;
+    } catch (error) {
+      if (error.name === 'NotFound' || error.$metadata?.httpStatusCode === 404) {
+        return false;
       }
-    } else {
-      const storage = getGCSStorage();
-      const bucket = storage.bucket(this.bucketName);
-      const file = bucket.file(objectPath);
-      const [exists] = await file.exists();
-      return exists;
+      throw error;
     }
   }
 
   async uploadStream(objectPath, stream, options = {}) {
-    const { contentType = 'application/octet-stream', resumable = false } = options;
-
-    if (this.provider === 'digitalocean') {
-      const s3 = getS3Client();
-      
-      // For S3, we need to collect the stream data first
-      const chunks = [];
-      const readableStream = Readable.from(stream);
-      
-      for await (const chunk of readableStream) {
-        chunks.push(chunk);
-      }
-      
-      const buffer = Buffer.concat(chunks);
-      
-      await s3.send(new PutObjectCommand({
-        Bucket: this.bucketName,
-        Key: objectPath,
-        Body: buffer,
-        ContentType: contentType,
-      }));
-    } else {
-      const storage = getGCSStorage();
-      const bucket = storage.bucket(this.bucketName);
-      const file = bucket.file(objectPath);
-      
-      const writeStream = file.createWriteStream({
-        resumable,
-        contentType,
-      });
-      
-      await pipeline(stream, writeStream);
+    const { contentType = 'application/octet-stream', metadata = {} } = options;
+    const s3 = getS3Client();
+    
+    // For S3, we need to collect the stream data first
+    const chunks = [];
+    const readableStream = Readable.from(stream);
+    
+    for await (const chunk of readableStream) {
+      chunks.push(chunk);
     }
+    
+    const buffer = Buffer.concat(chunks);
+    
+    await s3.send(new PutObjectCommand({
+      Bucket: this.bucketName,
+      Key: objectPath,
+      Body: buffer,
+      ContentType: contentType,
+      Metadata: metadata,
+    }));
   }
 
   async uploadBuffer(objectPath, buffer, options = {}) {
-    const { contentType = 'application/octet-stream' } = options;
+    const { contentType = 'application/octet-stream', metadata = {} } = options;
+    const s3 = getS3Client();
+    
+    await s3.send(new PutObjectCommand({
+      Bucket: this.bucketName,
+      Key: objectPath,
+      Body: buffer,
+      ContentType: contentType,
+      Metadata: metadata,
+    }));
+  }
 
-    if (this.provider === 'digitalocean') {
-      const s3 = getS3Client();
-      await s3.send(new PutObjectCommand({
-        Bucket: this.bucketName,
-        Key: objectPath,
-        Body: buffer,
-        ContentType: contentType,
-      }));
-    } else {
-      const storage = getGCSStorage();
-      const bucket = storage.bucket(this.bucketName);
-      const file = bucket.file(objectPath);
-      
-      const stream = Readable.from(buffer);
-      const writeStream = file.createWriteStream({
-        resumable: false,
-        contentType,
-      });
-      
-      await pipeline(stream, writeStream);
+  async getMetadata(objectPath) {
+    const s3 = getS3Client();
+    const response = await s3.send(new HeadObjectCommand({
+      Bucket: this.bucketName,
+      Key: objectPath,
+    }));
+    
+    return {
+      size: response.ContentLength,
+      contentType: response.ContentType,
+      metadata: response.Metadata,
+      lastModified: response.LastModified,
+    };
+  }
+
+  async downloadToBuffer(objectPath) {
+    const s3 = getS3Client();
+    const response = await s3.send(new GetObjectCommand({
+      Bucket: this.bucketName,
+      Key: objectPath,
+    }));
+    
+    // Convert stream to buffer
+    const chunks = [];
+    for await (const chunk of response.Body) {
+      chunks.push(chunk);
     }
+    return Buffer.concat(chunks);
+  }
+
+  async downloadStream(objectPath) {
+    const s3 = getS3Client();
+    const response = await s3.send(new GetObjectCommand({
+      Bucket: this.bucketName,
+      Key: objectPath,
+    }));
+    
+    return response.Body;
   }
 
   async getSignedUploadUrl(objectPath, options = {}) {
     const { 
       contentType = 'application/octet-stream', 
-      expiresIn = 600 // 10 minutes in seconds
+      expiresIn = Number(process.env.SIGNED_URL_EXP_MIN || 4320) * 60 // Convert minutes to seconds
     } = options;
 
-    if (this.provider === 'digitalocean') {
-      const s3 = getS3Client();
-      const command = new PutObjectCommand({
-        Bucket: this.bucketName,
-        Key: objectPath,
-        ContentType: contentType,
-      });
-      
-      const url = await getSignedUrl(s3, command, { 
-        expiresIn 
-      });
-      
-      return {
-        uploadUrl: url,
-        objectPath,
-        contentType
-      };
-    } else {
-      const storage = getGCSStorage();
-      const bucket = storage.bucket(this.bucketName);
-      const file = bucket.file(objectPath);
-      
-      const [url] = await file.getSignedUrl({
-        version: 'v4',
-        action: 'write',
-        expires: Date.now() + expiresIn * 1000,
-        contentType,
-      });
-      
-      return {
-        uploadUrl: url,
-        objectPath,
-        contentType
-      };
-    }
+    const s3 = getS3Client();
+    const command = new PutObjectCommand({
+      Bucket: this.bucketName,
+      Key: objectPath,
+      ContentType: contentType,
+    });
+    
+    const url = await getSignedUrl(s3, command, { 
+      expiresIn 
+    });
+    
+    return {
+      uploadUrl: url,
+      objectPath,
+      contentType
+    };
   }
 
   async getSignedDownloadUrl(objectPath, options = {}) {
-    const { expiresIn = 600 } = options; // 10 minutes in seconds
+    const { expiresIn = Number(process.env.SIGNED_URL_EXP_MIN || 4320) * 60 } = options; // Convert minutes to seconds
 
-    if (this.provider === 'digitalocean') {
-      const s3 = getS3Client();
-      const command = new GetObjectCommand({
-        Bucket: this.bucketName,
-        Key: objectPath,
-      });
-      
-      return await getSignedUrl(s3, command, { 
-        expiresIn 
-      });
-    } else {
-      const storage = getGCSStorage();
-      const bucket = storage.bucket(this.bucketName);
-      const file = bucket.file(objectPath);
-      
-      const [url] = await file.getSignedUrl({
-        action: 'read',
-        expires: Date.now() + expiresIn * 1000,
-      });
-      
-      return url;
-    }
+    const s3 = getS3Client();
+    const command = new GetObjectCommand({
+      Bucket: this.bucketName,
+      Key: objectPath,
+    });
+    
+    return await getSignedUrl(s3, command, { 
+      expiresIn 
+    });
   }
 
   async deleteObject(objectPath) {
-    if (this.provider === 'digitalocean') {
-      const s3 = getS3Client();
-      await s3.send(new DeleteObjectCommand({
-        Bucket: this.bucketName,
-        Key: objectPath
-      }));
-    } else {
-      const storage = getGCSStorage();
-      const bucket = storage.bucket(this.bucketName);
-      const file = bucket.file(objectPath);
-      await file.delete();
-    }
+    const s3 = getS3Client();
+    await s3.send(new DeleteObjectCommand({
+      Bucket: this.bucketName,
+      Key: objectPath
+    }));
   }
 
   createWriteStream(objectPath, options = {}) {
-    const { contentType = 'application/octet-stream', resumable = false } = options;
+    const { contentType = 'application/octet-stream' } = options;
 
-    if (this.provider === 'digitalocean') {
-      // For S3, we'll return a pass-through stream that collects data
-      // and uploads when the stream ends
-      const passThrough = new PassThrough();
-      const chunks = [];
+    // For S3, return a pass-through stream that collects data
+    // and uploads when the stream ends
+    const passThrough = new PassThrough();
+    const chunks = [];
 
-      passThrough.on('data', (chunk) => {
-        chunks.push(chunk);
-      });
+    passThrough.on('data', (chunk) => {
+      chunks.push(chunk);
+    });
 
-      passThrough.on('end', async () => {
-        try {
-          const buffer = Buffer.concat(chunks);
-          await this.uploadBuffer(objectPath, buffer, { contentType });
-        } catch (error) {
-          passThrough.emit('error', error);
-        }
-      });
+    passThrough.on('end', async () => {
+      try {
+        const buffer = Buffer.concat(chunks);
+        await this.uploadBuffer(objectPath, buffer, { contentType });
+        passThrough.emit('finish');
+      } catch (error) {
+        passThrough.emit('error', error);
+      }
+    });
 
-      return passThrough;
-    } else {
-      const storage = getGCSStorage();
-      const bucket = storage.bucket(this.bucketName);
-      const file = bucket.file(objectPath);
-      
-      return file.createWriteStream({
-        resumable,
-        contentType,
-      });
-    }
+    return passThrough;
   }
 }
 

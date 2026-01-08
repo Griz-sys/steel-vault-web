@@ -95,11 +95,15 @@ model DocumentLog {
   fileName    String
   clientId    Int
   projectId   BigInt
+  packageId   BigInt?  // Link to ProjectPackage for folder grouping
   storagePath String
   size        Int
   uploadedAt  DateTime @default(now())
+  issueDate   DateTime? @db.Date // Document issue date (separate from upload timestamp)
   logType     String?
-  submittal   String?
+  submittal   String?  // Derived from package or storage path
+  signedUrl   String?  // Optional: cache signed URL with expiry
+  urlExpiry   DateTime? // Track when signed URL expires
   client      Client   @relation(fields: [clientId], references: [id])
   project     Project  @relation(fields: [projectId], references: [id])
 }

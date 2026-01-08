@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
-import { getGCSStorage } from "@/lib/gcs";
+import { getS3Client } from "@/lib/cloudStorage";
+import { getBucketName } from "@/lib/cloudStorage";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 
 export const runtime = 'nodejs';
-const GCS_BUCKET = process.env.GCS_BUCKET;
+const S3_BUCKET = getBucketName();
 
 export async function GET(req) {
   try {
@@ -88,36 +90,37 @@ export async function POST(req) {
       },
     });
 
-    if (!GCS_BUCKET) {
-      console.warn("GCS_BUCKET not set; skipping GCS folder creation.");
+    if (!S3_BUCKET) {
+      console.warn("AWS_S3_BUCKET not set; skipping S3 folder creation.");
     } else {
       try {
-        const storage = getGCSStorage();
+        const s3 = getS3Client();
         // build a safe prefix
         const safeName = (client.name || "client").replace(/[^\w\-]+/g, "-").toLowerCase();
         const folderName = `clients/${client.id}-${safeName}-${Date.now()}`;
         const placeholderPath = `${folderName}/.keep`;
 
-        // ensure bucket exists and we can access it
-        const bucket = storage.bucket(GCS_BUCKET);
-        // attempt to write a small placeholder object
-        const file = bucket.file(placeholderPath);
-        await file.save("", { contentType: "application/x-empty" });
+        // ensure bucket exists and we can access it with S3
+        await s3.send(new PutObjectCommand({
+          Bucket: S3_BUCKET,
+          Key: placeholderPath,
+          Body: "",
+          ContentType: "application/x-empty"
+        }));
 
-        // Do NOT rely on makePublic (may fail with Uniform bucket-level access).
-        // Persist the canonical gs:// prefix in dbUrl. Use signed URLs for access.
-        const gsPrefix = `gs://${GCS_BUCKET}/${folderName}/`;
+        // Store relative path in dbUrl (no s3:// prefix for provider independence)
+        const pathPrefix = `${folderName}/`;
 
         await prisma.client.update({
           where: { id: client.id },
-          data: { dbUrl: gsPrefix },
+          data: { dbUrl: pathPrefix },
         });
 
         const updated = await prisma.client.findUnique({ where: { id: client.id } });
         return NextResponse.json(updated);
-      } catch (gcsErr) {
-        console.error("GCS error while creating folder:", gcsErr);
-        // return created client even if GCS failed (dbUrl will be empty)
+      } catch (storageErr) {
+        console.error("S3 error while creating folder:", storageErr);
+        // return created client even if S3 failed (dbUrl will be empty)
         return NextResponse.json(client);
       }
     }

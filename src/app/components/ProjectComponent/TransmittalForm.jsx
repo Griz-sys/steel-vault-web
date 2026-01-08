@@ -528,6 +528,121 @@ const TransmittalForm = () => {
     });
   };
 
+  // Helper: Generate ZIP with folder structure containing drawings, extras, models, and logs
+  const generateZipWithDrawings = async (pdfBlob, excelBlob) => {
+    const zip = new JSZip();
+    const rootFolder = zip.folder("Drawing");
+
+    const getCategoryFolder = (cat) => {
+      if (cat === "A") return "Shop Drawings";
+      if (cat === "G") return "Erection Drawings";
+      if (cat === "W") return "Part Drawings";
+      return "Other Drawings";
+    };
+
+    // Add drawings from store
+    (storeDrawings || []).forEach((d) => {
+      if (d.attachedPdfs && d.attachedPdfs.length) {
+        const folderName = getCategoryFolder(d.category?.toString().trim());
+        const subFolder = rootFolder.folder(folderName);
+        d.attachedPdfs.forEach((file) => {
+          const actualFile = file?.file || file;
+          subFolder.file(actualFile.name, actualFile);
+        });
+      }
+    });
+
+    // Helper to add files grouped by extension
+    const addToZipByExtension = (filesArray) => {
+      if (!filesArray || !filesArray.length) return;
+      filesArray.forEach((file) => {
+        if (!file?.file && !(file instanceof File)) return;
+        const actualFile = file?.file || file;
+        const ext =
+          actualFile.name.split(".").pop()?.toUpperCase() || "UNKNOWN";
+        const extFolder = zip.folder(ext);
+        extFolder.file(actualFile.name, actualFile);
+      });
+    };
+    addToZipByExtension(approvedExtras);
+    addToZipByExtension(approvedModels);
+
+    // Add transmittal PDF and Excel
+    const transBaseName =
+      (transmittalName && transmittalName.trim()) ||
+      makeLogBase("DrawingTransmittalLog");
+    zip.file(`${transBaseName}.pdf`, pdfBlob);
+    zip.file(`${transBaseName}.xlsx`, excelBlob);
+
+    // Optional: add Complete Log if enabled
+    if (completeLogEnabled) {
+      try {
+        // Resolve projectId and packageId
+        let projectIdNum =
+          selectedProjectId != null && /^\d+$/.test(String(selectedProjectId))
+            ? Number(selectedProjectId)
+            : null;
+        if (!projectIdNum) {
+          try {
+            const pres = await fetch("/api/projects", {
+              method: "GET",
+              headers: { "Content-Type": "application/json" },
+            });
+            if (pres.ok) {
+              const pj = await pres.json();
+              const found = (pj || []).find(
+                (p) =>
+                  String(p.projectNo) === String(projectNo) ||
+                  String(p.name) === String(projectNo) ||
+                  String(p.projectName) === String(projectNo) ||
+                  String(p.id) === String(projectNo)
+              );
+              if (found) projectIdNum = Number(found.id);
+            }
+          } catch {}
+        }
+        let pkgIdResolved = null;
+        if (projectIdNum) {
+          try {
+            const resp = await fetch(
+              `/api/packages?projectId=${Number(projectIdNum)}`,
+              { cache: "no-store" }
+            );
+            if (resp.ok) {
+              const list = await resp.json();
+              const needle = String(selectedPackageName || "")
+                .trim()
+                .toLowerCase();
+              const match = (list || []).find((p) => {
+                const nm = String(p?.name || "")
+                  .trim()
+                  .toLowerCase();
+                const pn = String(p?.packageNumber || "")
+                  .trim()
+                  .toLowerCase();
+                return (nm && nm === needle) || (pn && pn === needle);
+              });
+              if (match?.id != null) pkgIdResolved = Number(match.id);
+            }
+          } catch {}
+        }
+        if (projectIdNum) {
+          const completeBlob = await createCompleteLogBlob(
+            projectIdNum,
+            pkgIdResolved
+          );
+          const completeBaseName = makeLogBase("DrawingCompleteLog");
+          zip.file(`${completeBaseName}.xlsx`, completeBlob);
+        }
+      } catch (e) {
+        console.warn("Complete Log generation skipped:", e?.message || e);
+      }
+    }
+
+    // Generate and return the ZIP blob
+    return await zip.generateAsync({ type: "blob" });
+  };
+
   const handleDownload = async () => {
     // --- Get header info values from refs ---
     const fabricatorJobNo = jobNoRef.current?.value || "";
@@ -787,115 +902,9 @@ const TransmittalForm = () => {
     } catch {}
 
     // --- ZIP LOGIC ---
-    const zip = new JSZip();
-    const rootFolder = zip.folder("Drawing");
-
-    const getCategoryFolder = (cat) => {
-      if (cat === "A") return "Shop Drawings";
-      if (cat === "G") return "Erection Drawings";
-      if (cat === "W") return "Part Drawings";
-      return "Other Drawings";
-    };
-
-    (storeDrawings || []).forEach((d) => {
-      if (d.attachedPdfs && d.attachedPdfs.length) {
-        const folderName = getCategoryFolder(d.category?.toString().trim());
-        const subFolder = rootFolder.folder(folderName);
-        d.attachedPdfs.forEach((file) => {
-          const actualFile = file?.file || file;
-          subFolder.file(actualFile.name, actualFile);
-        });
-      }
-    });
-    const addToZipByExtension = (filesArray) => {
-      if (!filesArray || !filesArray.length) return;
-      filesArray.forEach((file) => {
-        if (!file?.file && !(file instanceof File)) return;
-        const actualFile = file?.file || file;
-        const ext =
-          actualFile.name.split(".").pop()?.toUpperCase() || "UNKNOWN";
-        const extFolder = zip.folder(ext);
-        extFolder.file(actualFile.name, actualFile);
-      });
-    };
-    addToZipByExtension(approvedExtras);
-    addToZipByExtension(approvedModels);
-
-    // Naming:  DDMMYY_<ProjectName>_DrawingTransmittalLog
-    const transBaseName =
-      (transmittalName && transmittalName.trim()) ||
-      makeLogBase("DrawingTransmittalLog");
-    zip.file(`${transBaseName}.pdf`, pdfBlob);
-    zip.file(`${transBaseName}.xlsx`, excelBlob);
-
-    // Optional: add Complete Log if enabled
-    if (completeLogEnabled) {
-      try {
-        // Resolve projectId and packageId
-        let projectIdNum =
-          selectedProjectId != null && /^\d+$/.test(String(selectedProjectId))
-            ? Number(selectedProjectId)
-            : null;
-        if (!projectIdNum) {
-          try {
-            const pres = await fetch("/api/projects", {
-              method: "GET",
-              headers: { "Content-Type": "application/json" },
-            });
-            if (pres.ok) {
-              const pj = await pres.json();
-              const found = (pj || []).find(
-                (p) =>
-                  String(p.projectNo) === String(projectNo) ||
-                  String(p.name) === String(projectNo) ||
-                  String(p.projectName) === String(projectNo) ||
-                  String(p.id) === String(projectNo)
-              );
-              if (found) projectIdNum = Number(found.id);
-            }
-          } catch {}
-        }
-        let pkgIdResolved = null;
-        if (projectIdNum) {
-          try {
-            const resp = await fetch(
-              `/api/packages?projectId=${Number(projectIdNum)}`,
-              { cache: "no-store" }
-            );
-            if (resp.ok) {
-              const list = await resp.json();
-              const needle = String(selectedPackageName || "")
-                .trim()
-                .toLowerCase();
-              const match = (list || []).find((p) => {
-                const nm = String(p?.name || "")
-                  .trim()
-                  .toLowerCase();
-                const pn = String(p?.packageNumber || "")
-                  .trim()
-                  .toLowerCase();
-                return (nm && nm === needle) || (pn && pn === needle);
-              });
-              if (match?.id != null) pkgIdResolved = Number(match.id);
-            }
-          } catch {}
-        }
-        if (projectIdNum) {
-          const completeBlob = await createCompleteLogBlob(
-            projectIdNum,
-            pkgIdResolved
-          );
-          const completeBaseName = makeLogBase("DrawingCompleteLog");
-          zip.file(`${completeBaseName}.xlsx`, completeBlob);
-        }
-      } catch (e) {
-        console.warn("Complete Log generation skipped:", e?.message || e);
-      }
-    }
-
-    const content = await zip.generateAsync({ type: "blob" });
+    const zipContent = await generateZipWithDrawings(pdfBlob, excelBlob);
     alert("Download completed!");
-    saveAs(content, `${zipName || "Drawing"}.zip`);
+    saveAs(zipContent, `${zipName || "Drawing"}.zip`);
   };
   // Publish: upsert to DB and upload the ZIP to storage
   const handlePublish = async () => {
@@ -1116,143 +1125,220 @@ const TransmittalForm = () => {
         );
       }
 
-      // Upload each attached PDF to GCS first so worker can include them in the server-side ZIP.
-      setUploadPhase("uploading");
-      const uploadedObjectPaths = [];
-      const allFilesToUpload = [];
-      // Collect files from storeDrawings attachments
-      (storeDrawings || []).forEach((d) => {
-        if (Array.isArray(d.attachedPdfs) && d.attachedPdfs.length) {
-          const file = d.attachedPdfs[0]?.file || d.attachedPdfs[0];
-          if (file instanceof File) allFilesToUpload.push({ file, drawing: d });
+      // Generate PDF and Excel logs for the transmittal
+      setUploadPhase("processing");
+      const fabricatorJobNo = jobNoRef.current?.value || "";
+      const fabricatorCoordinator = coordinatorRef.current?.value || "";
+      const solJobNo = solJobNoRef.current?.value || "";
+      const fabricatorName = fabricatorNameRef.current?.value || "";
+      const solTeamLeader = teamLeaderRef.current?.value || "";
+
+      // Calculate drawing quantities
+      let newItemForApprovalQty = 0;
+      let newItemForFabFieldQty = 0;
+      let deletedItemQty = 0;
+      let revisedItemForApprovalQty = 0;
+      let revisedItemForFabFieldQty = 0;
+
+      tableDrawings.forEach((d) => {
+        const hasDateSentForApproval =
+          d.dateSentForApproval && d.dateSentForApproval.trim() !== "";
+        const hasDateSentForFab =
+          d.dateSentForFab && d.dateSentForFab.trim() !== "";
+
+        if (d.void) {
+          deletedItemQty++;
+        } else if (hasDateSentForApproval) {
+          newItemForApprovalQty++;
+        } else if (hasDateSentForFab) {
+          newItemForFabFieldQty++;
         }
       });
 
-      // Enqueue background upload jobs sequentially and collect resulting storage paths
-      setTotalFiles(allFilesToUpload.length);
-      const jobs = [];
+      // Generate PDF
+      const doc = new jsPDF("p", "pt", "a4");
+      let y = 40;
+
+      doc.setFontSize(14);
+      doc.text("STRUCTURES ONLINE", 40, y);
+      doc.setFontSize(10);
+      doc.text("C 56A/27, Sec-62, Noida-201307", 40, y + 15);
+      doc.text("Tel:+911202403056, www.structuresonline.net", 40, y + 30);
+      doc.text("E:mail: mahesh_teli@sol-mail.net", 40, y + 45);
+
+      doc.setFontSize(16);
+      doc.text("LETTER OF TRANSMITTAL", 350, y + 10);
+
+      y += 80;
+      const todayDate = new Date();
+      const formattedDate = `${String(todayDate.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}-${String(todayDate.getDate()).padStart(
+        2,
+        "0"
+      )}-${todayDate.getFullYear()}`;
+      doc.setFontSize(10);
+      doc.setFont("helvetica", "normal");
+      doc.text(`PROJECT NAME: ${projectName}`, 40, y + 30);
+      doc.text(`DATE: ${formattedDate}`, 350, y);
+
+      // Table for PDF
+      let grouped = {};
+      tableDrawings.forEach((item) => {
+        const desc = item.void ? `${item.desc} [VOID]` : item.desc;
+        if (!grouped[desc]) grouped[desc] = [];
+        grouped[desc].push(item.drawingNo);
+      });
+
+      const pdfTableHeaders = [
+        ["REV. REMARK", "SHEET TITLE", "SHEET NAME", "SHEET QTY"],
+      ];
+      const pdfTableData = Object.entries(grouped).map(([desc, drawingNos]) => [
+        "ISSUED FOR APPROVAL",
+        desc,
+        drawingNos.join(", "),
+        drawingNos.length,
+      ]);
+
+      autoTable(doc, {
+        startY: y + 60,
+        head: pdfTableHeaders,
+        body: pdfTableData,
+        styles: { fontSize: 10, cellPadding: 4 },
+        headStyles: { fillColor: [0, 112, 192] },
+        theme: "grid",
+      });
+
+      const pdfBlob = doc.output("blob");
+
+      // Generate Excel
+      const wb = XLSX.utils.book_new();
+      const headerSheetData = [
+        [
+          "FABRICATOR JOB NO.:",
+          fabricatorJobNo,
+          "FABRICATOR NAME:",
+          fabricatorName,
+        ],
+        [
+          "FABRICATOR CO-ORDINATOR:",
+          fabricatorCoordinator,
+          "SOL Team Leader:",
+          solTeamLeader,
+        ],
+        ["SOL JOB NO.:", solJobNo, "PROJECT NAME:", projectName],
+        [],
+        [
+          "S.No",
+          "Description",
+          "Drawing No",
+          "Rev",
+          "Date Sent for Approval",
+          "Date Received BFA",
+          "Date Sent For Fab/Field",
+          "Remark",
+          "Detailer",
+          "Checker",
+          "Sheet Size",
+          "Item Qty",
+        ],
+      ];
+
+      const tableSheetData = tableDrawings.map((item, i) => [
+        i + 1,
+        item.void ? `${item.desc} [VOID]` : item.desc,
+        item.drawingNo,
+        item.rev,
+        item.dateSentForApproval,
+        item.dateReceivedBFA,
+        item.dateSentForFab,
+        item.remark,
+        item.detailer,
+        item.checker,
+        item.sheetSize,
+        item.itemQty,
+      ]);
+
+      const finalSheetData = [...headerSheetData, ...tableSheetData];
+      const ws = XLSX.utils.aoa_to_sheet(finalSheetData);
+      XLSX.utils.book_append_sheet(wb, ws, "Transmittal");
+
+      const excelBlob = new Blob(
+        [XLSX.write(wb, { bookType: "xlsx", type: "array" })],
+        {
+          type: "application/octet-stream",
+        }
+      );
+
+      // Generate ZIP with folder structure
+      setUploadPhase("uploading");
+      console.log("[TransmittalForm] Generating ZIP with drawings...");
+      const zipBlob = await generateZipWithDrawings(pdfBlob, excelBlob);
+      console.log("[TransmittalForm] ZIP generated, size:", zipBlob.size);
+
+      // Upload ZIP to S3
+      setUploadProgress(50);
+      const finalZipName = zipName || "Drawing";
+      const zipFileName = `${finalZipName}.zip`;
       
-      for (let i = 0; i < allFilesToUpload.length; i++) {
-        const entry = allFilesToUpload[i];
-        try {
-          setCurrentFileIndex(i + 1);
-          setUploadProgress(Math.round(((i + 0.0) / Math.max(1, allFilesToUpload.length)) * 100));
-          
-          // enqueue job
-          const jobRes = await uploadToGCSBackgroundJob(entry.file, {
-            clientId: Number(clientId),
-            projectId: Number(projectIdToSend),
-            packageId: pkgIdResolved || undefined,
-            subFolder: 'design-drawings',
-            fileType: 'Design Drawing',
-            logType: 'CLIENT_UPLOAD',
-          });
-          
-          if (jobRes && jobRes.jobId) {
-            jobs.push({
-              jobId: jobRes.jobId,
-              fileName: entry.file.name,
-              status: 'queued',
-              progress: 0
-            });
-          }
+      // Create a File object from the blob
+      const zipFile = new File([zipBlob], zipFileName, { type: "application/zip" });
 
-          // If job created, poll for completion
-          if (jobRes && jobRes.jobId) {
-            const jid = jobRes.jobId;
-            let finished = false;
-            for (;;) {
-              const s = await fetch(`/api/jobs/${jid}`);
-              if (!s.ok) throw new Error('Job status fetch failed');
-              const js = await s.json();
-              const job = js && js.job ? js.job : js;
-              if (!job) throw new Error('No job');
-              if (job.status === 'succeeded') {
-                finished = true;
-                const result = job.result || {};
-                // Prefer storagePath in result.record or result.storagePath
-                const sp = result?.record?.storagePath || result?.storagePath || result?.objectPath || null;
-                if (sp) uploadedObjectPaths.push(sp);
-                break;
-              }
-              if (job.status === 'failed') {
-                throw new Error(job.error || 'upload job failed');
-              }
-              // wait before polling again
-              await new Promise((r) => setTimeout(r, 1200));
-            }
-            if (!finished) {
-              console.warn('Upload job did not finish but loop ended for', entry.file.name);
-            }
-          }
-        } catch (e) {
-          console.warn(
-            'Failed to enqueue/upload attachment for drawing',
-            entry.drawing?.drgNo,
-            e?.message || e
-          );
-          // Continue with others
-        }
+      // Upload ZIP using background job
+      const jobRes = await uploadToGCSBackgroundJob(zipFile, {
+        clientId: Number(clientId),
+        projectId: Number(projectIdToSend),
+        packageId: pkgIdResolved || undefined,
+        subFolder: 'transmittals',
+        fileType: 'Transmittal ZIP',
+        logType: 'TRANSMITTAL',
+      });
+
+      if (!jobRes || !jobRes.jobId) {
+        throw new Error("Failed to enqueue ZIP upload job");
       }
 
-      // Enqueue server-side generate-zip only when we have uploaded object paths.
-      // If there are none (no attachments), skip enqueueing and surface a successful result.
-      if (!Array.isArray(uploadedObjectPaths) || uploadedObjectPaths.length === 0) {
-        console.warn(
-          "No uploaded object paths found; skipping generate-zip enqueue."
-        );
-        setPublishResult({
-          success: true,
-          data: null,
-          summary: {
-            name: zipName || "No attachments",
-            projectId: projectIdToSend,
-          },
-        });
-        setShowPublishModal(true);
-      } else {
-        // Enqueue server-side generate-zip with uploaded object paths; worker will produce final ZIP and log it
-        const genResp = await fetch("/api/jobs/enqueue", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "generate-zip",
-            payload: {
-              clientId: Number(clientId),
-              projectId: Number(projectIdToSend),
-              objectPaths: uploadedObjectPaths,
-              zipName: zipName,
-            },
-          }),
-        });
-        if (!genResp.ok) throw new Error("Failed to enqueue generate-zip");
-        const { jobId: genJobId } = await genResp.json();
-        // Poll for generate-zip completion and show result (awaited)
-        let jobResult = null;
-        for (;;) {
-          const s = await fetch(`/api/jobs/${genJobId}`);
-          if (!s.ok) throw new Error("Job status fetch failed");
-          const js = await s.json();
-          const job = js && js.job ? js.job : js;
-          if (!job) throw new Error("No job");
-          if (job.status === "succeeded") {
-            jobResult = job.result;
-            break;
-          }
-          if (job.status === "failed")
-            throw new Error(job.error || "generate-zip failed");
-          await new Promise((r) => setTimeout(r, 1500));
+      // Poll for upload completion
+      console.log("[TransmittalForm] Polling ZIP upload job:", jobRes.jobId);
+      let zipStoragePath = null;
+      for (;;) {
+        const s = await fetch(`/api/jobs/${jobRes.jobId}`);
+        if (!s.ok) throw new Error('Job status fetch failed');
+        const js = await s.json();
+        const job = js && js.job ? js.job : js;
+        if (!job) throw new Error('No job');
+        
+        if (job.status === 'succeeded') {
+          const result = job.result || {};
+          zipStoragePath = result?.record?.storagePath || result?.storagePath || result?.objectPath || null;
+          console.log("[TransmittalForm] ZIP uploaded successfully to:", zipStoragePath);
+          break;
         }
-        setPublishResult({
-          success: true,
-          data: jobResult,
-          summary: {
-            name: jobResult?.fileName || zipName,
-            projectId: projectIdToSend,
-          },
-        });
-        setShowPublishModal(true);
+        if (job.status === 'failed') {
+          throw new Error(job.error || 'ZIP upload job failed');
+        }
+        
+        setUploadProgress(Math.min(95, 50 + (job.progress || 0) / 2));
+        await new Promise((r) => setTimeout(r, 1200));
       }
+
+      setUploadProgress(100);
+
+      // Show success result
+      setPublishResult({
+        success: true,
+        data: {
+          storagePath: zipStoragePath,
+          fileName: zipFileName,
+        },
+        summary: {
+          name: zipFileName,
+          projectId: projectIdToSend,
+          storagePath: zipStoragePath,
+        },
+      });
+      setShowPublishModal(true);
 
       // Optional email notification
       const recipients = String(toEmails || "").trim();
@@ -1279,12 +1365,7 @@ const TransmittalForm = () => {
               clientName: clientNameSafe || undefined,
               projectName: projectName || undefined,
               submittalName: selectedPackageName || undefined,
-              storagePath: (
-                res?.record?.storagePath ||
-                res?.record?.storage_path ||
-                res?.objectPath ||
-                ""
-              ).replace(/^gs:\/\/[^/]+\//, ""),
+              storagePath: (zipStoragePath || "").replace(/^(gs|s3):\/\/[^/]+\//, ""),
             }),
           });
           const respJson = await resp.json().catch(() => ({}));

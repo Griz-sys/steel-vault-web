@@ -116,8 +116,8 @@ export async function POST(req) {
       console.warn("/api/upload: warning, DB error verifying project existence (will continue):", msg);
     }
 
-    // Strip any gs://bucket/ prefix from storagePath when logging in DocumentLog
-    const normalizedPath = String(storagePath).replace(/^gs:\/\/[^/]+\//, "");
+    // Strip any s3:// or gs:// prefix from storagePath when logging in DocumentLog
+    const normalizedPath = String(storagePath).replace(/^(?:gs|s3):\/\/[^/]+\//, "");
 
     // Prisma Int is 32-bit signed; clamp extremely large sizes
     let normSize = Number(size);
