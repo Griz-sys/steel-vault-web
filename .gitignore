@@ -34,6 +34,13 @@ yarn-error.log*
 
 # stricter env/secret ignores
 *.env
+*.env.local
+.env
+.env.local
+.env.development
+.env.production
+.env.test
+.env*.local
 *.key
 *.pem
 *.p12
@@ -50,6 +57,11 @@ veone-*.json
 *.gcloud.json
 *.firebase.json
 public/veone-*.json
+aws-credentials.json
+gcp-credentials.json
+service-account-key.json
+s3-cors-config.json
+cors-config.json
 
 # OS/editor artifacts
 .idea/
