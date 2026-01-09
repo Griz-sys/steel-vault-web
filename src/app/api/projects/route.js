@@ -89,14 +89,17 @@ export async function GET(req) {
       `u."id" AS "solTL_id"`,
       `u."name" AS "solTL_name"`,
       `u."userType" AS "solTL_userType"`,
+      `u."email" AS "solTL_email"`,
     ];
     // Only include client PM flattened fields if the column exists (and join will be added)
     if (colSet.has('clientPm')) {
       selectParts.push(`upm."id" AS "clientPM_id"`);
       selectParts.push(`upm."name" AS "clientPM_name"`);
+      selectParts.push(`upm."email" AS "clientPM_email"`);
     } else {
       selectParts.push(`NULL AS "clientPM_id"`);
       selectParts.push(`NULL AS "clientPM_name"`);
+      selectParts.push(`NULL AS "clientPM_email"`);
     }
 
   // Include clientJobNo from Client if column exists
@@ -187,10 +190,12 @@ export async function GET(req) {
         id: r.solTL_id,
         name: r.solTL_name ?? null,
         userType: r.solTL_userType ?? null,
+        email: r.solTL_email ?? null,
       } : null,
       clientPM: r.clientPM_id ? {
         id: r.clientPM_id,
         name: r.clientPM_name ?? null,
+        email: r.clientPM_email ?? null,
       } : null,
     }));
 
@@ -220,7 +225,8 @@ export async function GET(req) {
         orderBy: { createdAt: 'desc' },
         include: {
           client: { select: { id: true, name: true } },
-          solTL: { select: { id: true, name: true, userType: true } },
+          solTL: { select: { id: true, name: true, userType: true, email: true } },
+          clientPM: { select: { id: true, name: true, email: true } },
         },
       });
       return NextResponse.json(serializeForJson(projects));

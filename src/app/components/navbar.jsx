@@ -6,6 +6,11 @@ import React, { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { signOut } from "next-auth/react";
 import { useRouter } from 'next/navigation';
+import useClientStore from "@/stores/clientStore";
+import useUserStore from "@/stores/userStore";
+import useDrawingStore from "@/stores/useDrawingStore";
+import useRoleStore from "@/stores/roleStore";
+import useLoadingStore from "@/stores/loadingStore";
 
 const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -58,13 +63,25 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
               <li>
                 <button
                   onClick={async () => {
-                    const clearClientData = async () => {
+                    const clearAllData = async () => {
                       try {
-                        // Clear local/session storage
+                        // 1. Clear all cookies (more aggressive approach)
+                        try {
+                          document.cookie.split(";").forEach((c) => {
+                            const eqPos = c.indexOf("=");
+                            const name = eqPos > -1 ? c.substr(0, eqPos).trim() : c.trim();
+                            // Expire cookie on all possible paths and domains
+                            document.cookie = name + '=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/';
+                            document.cookie = name + '=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=' + window.location.hostname;
+                            document.cookie = name + '=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=.' + window.location.hostname;
+                          });
+                        } catch (e) {}
+
+                        // 2. Clear local/session storage
                         try { localStorage.clear(); } catch {}
                         try { sessionStorage.clear(); } catch {}
 
-                        // Clear Cache Storage
+                        // 3. Clear Cache Storage API
                         if (typeof caches !== 'undefined') {
                           try {
                             const keys = await caches.keys();
@@ -72,18 +89,22 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
                           } catch (e) {}
                         }
 
-                        // Delete IndexedDB databases (best-effort where supported)
+                        // 4. Delete IndexedDB databases
                         try {
                           if (indexedDB && indexedDB.databases) {
                             const dbs = await indexedDB.databases();
                             await Promise.all(dbs.map(d => new Promise((res) => {
-                              try { indexedDB.deleteDatabase(d.name).onsuccess = () => res(); }
-                              catch { res(); }
+                              try { 
+                                const req = indexedDB.deleteDatabase(d.name);
+                                req.onsuccess = () => res();
+                                req.onerror = () => res();
+                                req.onblocked = () => res();
+                              } catch { res(); }
                             })));
                           }
                         } catch (e) {}
 
-                        // Unregister service workers
+                        // 5. Unregister service workers
                         try {
                           if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
                             const regs = await navigator.serviceWorker.getRegistrations();
@@ -91,38 +112,68 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
                           }
                         } catch (e) {}
                       } catch (e) {
-                        // swallow
+                        console.warn('logout: clearAllData failed', e?.message || e);
                       }
                     };
 
                     try {
-                      // First, call NextAuth signout endpoint so NextAuth clears its own cookies.
+                      // 1. Reset all Zustand stores to clear in-memory state
                       try {
-                        await fetch('/api/auth/signout', { method: 'POST' });
+                        useClientStore.getState().resetStore();
+                        useUserStore.getState().resetStore();
+                        useDrawingStore.getState().resetStore();
+                        useRoleStore.getState().resetStore();
+                        useLoadingStore.getState().resetStore();
                       } catch (e) {
-                        // ignore - best-effort
+                        console.warn('logout: failed to reset stores', e?.message || e);
+                      }
+
+                      // 2. Clear all browser data (cookies, storage, caches)
+                      await clearAllData();
+
+                      // 3. Call NextAuth signout endpoint
+                      try {
+                        await fetch('/api/auth/signout', { 
+                          method: 'POST',
+                          credentials: 'include',
+                          headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' }
+                        });
+                      } catch (e) {
                         console.warn('logout: /api/auth/signout failed', e?.message || e);
                       }
 
-                      // Then expire any remaining cookies via our logout endpoint (best-effort)
+                      // 4. Call custom logout endpoint to expire cookies
                       try {
-                        await fetch('/api/auth/logout', { method: 'POST' });
+                        await fetch('/api/auth/logout', { 
+                          method: 'POST',
+                          credentials: 'include',
+                          headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' }
+                        });
                       } catch (e) {
                         console.warn('logout: /api/auth/logout failed', e?.message || e);
                       }
 
-                      // Also call next-auth signOut client helper (no redirect) to ensure local session state is cleared
+                      // 5. Call next-auth signOut helper (no redirect)
                       try { await signOut({ redirect: false }); } catch (e) {}
 
-                      // Clear client-side caches/storage/IndexedDB/service worker
-                      await clearClientData();
+                      // 6. Clear data one more time after API calls
+                      await clearAllData();
 
-                      // Force a full reload to ensure server-side session checks pick up the cleared cookies
-                      window.location.href = '/';
+                      // 7. Force a hard reload with cache bypass (Ctrl+F5 equivalent)
+                      // This ensures the browser doesn't serve cached pages
+                      window.location.replace('/?_=' + Date.now());
                     } catch (err) {
-                      // Fallback: try best-effort cleanup then redirect
-                      try { await clearClientData(); } catch {}
-                      window.location.href = '/';
+                      // Fallback: aggressive cleanup then hard redirect
+                      console.error('logout: error during logout', err);
+                      try {
+                        useClientStore.getState().resetStore();
+                        useUserStore.getState().resetStore();
+                        useDrawingStore.getState().resetStore();
+                        useRoleStore.getState().resetStore();
+                        useLoadingStore.getState().resetStore();
+                      } catch {}
+                      try { await clearAllData(); } catch {}
+                      window.location.replace('/?_=' + Date.now());
                     }
                   }}
                   className="block px-4 py-2 text-white hover:text-blue-300 font-bold rounded transition-colors duration-200"

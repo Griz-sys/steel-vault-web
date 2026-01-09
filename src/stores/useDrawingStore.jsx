@@ -143,6 +143,31 @@ const useDrawingStore = create((set, get) => ({
         };
       }),
     })),
+
+  // ===== Reset Store (for logout) =====
+  resetStore: () =>
+    set({
+      projectName: '',
+      projectNo: '',
+      selectedClientId: null,
+      selectedProjectId: null,
+      selectedPackage: null,
+      selectedPackageId: null,
+      selectedPackageName: '',
+      approvedDrawings: [],
+      approvedExtras: [],
+      approvedModels: [],
+      drawings: [],
+      extras: [],
+      models: [],
+      selectedDrawings: [],
+      sequenceNo: '',
+      subItem1: '',
+      subItem2: '',
+      zipName: '',
+      transmittalName: '',
+      submittalName: '',
+    }),
 }));
 
 export default useDrawingStore;

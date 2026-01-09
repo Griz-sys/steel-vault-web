@@ -67,6 +67,13 @@ const useUserStore = create((set, get) => ({
       ...clientUsers.filter(cu => cu.isRelieved && cu.relievedDate)
     ];
   },
+
+  // Reset store (for logout)
+  resetStore: () => set({
+    users: [],
+    clientUsers: [],
+    selectedUser: null,
+  }),
 }));
 
 export default useUserStore;

@@ -4,6 +4,7 @@ const useLoadingStore = create((set, get) => ({
   count: 0,
   inc: () => set({ count: get().count + 1 }),
   dec: () => set({ count: Math.max(0, get().count - 1) }),
+  resetStore: () => set({ count: 0 }),
 }));
 
 export default useLoadingStore;

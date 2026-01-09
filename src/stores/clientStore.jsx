@@ -139,6 +139,17 @@ const useClientStore = create((set, get) => ({
     set((state) => ({
       clients: state.clients.filter((client) => client.clientId !== clientId),
     })),
+
+  // --- RESET STORE (for logout) ---
+  resetStore: () =>
+    set({
+      clients: [],
+      clientTabData: deepClone(defaultClientTabData),
+      configurationData: deepClone(defaultConfigurationData),
+      ccListData: [],
+      folderStructure: {},
+      selectedClient: null,
+    }),
 }));
 
 export { defaultClientTabData, defaultConfigurationData };

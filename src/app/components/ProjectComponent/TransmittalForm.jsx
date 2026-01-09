@@ -50,8 +50,9 @@ const TransmittalForm = () => {
   const [uploadJobs, setUploadJobs] = useState([]); // Track multiple upload jobs
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
   const [totalFiles, setTotalFiles] = useState(0);
-  // Email fields
-  const [toEmails, setToEmails] = useState("");
+  // Email fields - Auto-filled TO (TL + Client PM), optional CC
+  const [autoToEmails, setAutoToEmails] = useState(""); // Auto-fetched TL and Client PM emails
+  const [ccEmails, setCcEmails] = useState(""); // Additional CC recipients
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
 
@@ -212,6 +213,43 @@ const TransmittalForm = () => {
       cancelled = true;
     };
   }, [selectedClientId]);
+
+  // Auto-fetch TL and Client PM email addresses for mandatory TO field
+  useEffect(() => {
+    let cancelled = false;
+    const fetchProjectEmails = async () => {
+      if (!selectedProjectId) return;
+      try {
+        const res = await fetch("/api/projects", { cache: "no-store" });
+        if (!res.ok) return;
+        const list = await res.json();
+        if (!Array.isArray(list)) return;
+        const pid = Number(selectedProjectId);
+        const project = list.find((p) => Number(p.id) === pid);
+        if (cancelled || !project) return;
+
+        const emails = [];
+        // Add TL email
+        if (project.solTL?.email) {
+          emails.push(project.solTL.email);
+        }
+        // Add Client PM email
+        if (project.clientPM?.email) {
+          emails.push(project.clientPM.email);
+        }
+
+        if (emails.length > 0) {
+          setAutoToEmails(emails.join("; "));
+        }
+      } catch (e) {
+        console.warn("Failed to fetch project emails for TO field", e?.message || e);
+      }
+    };
+    fetchProjectEmails();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedProjectId]);
 
   // Map approvedDrawings to the table format you need, with date logic
   const tableDrawings = selectedDrawings.map((d, i) => {
@@ -1751,65 +1789,75 @@ const TransmittalForm = () => {
       });
       setShowPublishModal(true);
 
-      // Optional email notification
-      const recipients = String(toEmails || "").trim();
-      if (recipients) {
+      // Mandatory email notification to TL and Client PM, plus optional CC
+      const toRecipients = String(autoToEmails || "").trim();
+      const ccRecipients = String(ccEmails || "").trim();
+      
+      if (!toRecipients) {
+        alert("Cannot publish: No email addresses found for TL or Client PM. Please ensure project has assigned TL and Client PM with email addresses.");
+        setPublishResult({ success: false, error: "Missing TL/Client PM email addresses" });
+        setShowPublishModal(true);
+        return;
+      }
+
+      // Combine TO and CC for sending
+      const allRecipients = [toRecipients, ccRecipients].filter(Boolean).join("; ");
+      
+      try {
+        let clientNameSafe = undefined;
         try {
-          let clientNameSafe = undefined;
-          try {
-            const cres = await fetch("/api/clients", { cache: "no-store" });
-            if (cres.ok) {
-              const clist = await cres.json();
-              const c = (clist || []).find(
-                (x) => String(x.id) === String(selectedClientId)
-              );
-              if (c?.name) clientNameSafe = c.name;
-            }
-          } catch {}
-          const resp = await fetch("/api/send-email", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              to: recipients,
-              subject: emailSubject || undefined,
-              text: emailBody || undefined,
-              clientName: clientNameSafe || undefined,
-              projectName: projectName || undefined,
-              submittalName: selectedPackageName || undefined,
-              storagePath: (zipStoragePath || "").replace(/^(gs|s3):\/\/[^/]+\//, ""),
-            }),
-          });
-          const respJson = await resp.json().catch(() => ({}));
-          if (resp.ok && respJson?.sent === true) {
-            const count =
-              Number(respJson?.to ?? 0) ||
-              recipients
-                .split(/[;,]/)
-                .map((s) => s.trim())
-                .filter(Boolean).length;
-            setPublishResult((prev) => ({
-              ...(prev || {}),
-              email: { sent: true, to: count },
-            }));
-            alert(`Email sent successfully to ${count} recipient(s).`);
-          } else {
-            const errMsg =
-              respJson?.error || resp.statusText || "Unknown error";
-            setPublishResult((prev) => ({
-              ...(prev || {}),
-              email: { sent: false, error: errMsg },
-            }));
-            alert(`Failed to send email: ${errMsg}`);
+          const cres = await fetch("/api/clients", { cache: "no-store" });
+          if (cres.ok) {
+            const clist = await cres.json();
+            const c = (clist || []).find(
+              (x) => String(x.id) === String(selectedClientId)
+            );
+            if (c?.name) clientNameSafe = c.name;
           }
-        } catch (e) {
-          const msg = e?.message || String(e);
-          console.warn("Email notification failed:", msg);
+        } catch {}
+        const resp = await fetch("/api/send-email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: allRecipients,
+            subject: emailSubject || undefined,
+            text: emailBody || undefined,
+            clientName: clientNameSafe || undefined,
+            projectName: projectName || undefined,
+            submittalName: selectedPackageName || undefined,
+            storagePath: (zipStoragePath || "").replace(/^(gs|s3):\/\/[^/]+\//, ""),
+          }),
+        });
+        const respJson = await resp.json().catch(() => ({}));
+        if (resp.ok && respJson?.sent === true) {
+          const count =
+            Number(respJson?.to ?? 0) ||
+            allRecipients
+              .split(/[;,]/)
+              .map((s) => s.trim())
+              .filter(Boolean).length;
           setPublishResult((prev) => ({
             ...(prev || {}),
-            email: { sent: false, error: msg },
+            email: { sent: true, to: count },
           }));
-          alert(`Failed to send email: ${msg}`);
+          alert(`Email sent successfully to ${count} recipient(s).`);
+        } else {
+          const errMsg =
+            respJson?.error || resp.statusText || "Unknown error";
+          setPublishResult((prev) => ({
+            ...(prev || {}),
+            email: { sent: false, error: errMsg },
+          }));
+          alert(`Failed to send email: ${errMsg}`);
         }
+      } catch (e) {
+        const msg = e?.message || String(e);
+        console.warn("Email notification failed:", msg);
+        setPublishResult((prev) => ({
+          ...(prev || {}),
+          email: { sent: false, error: msg },
+        }));
+        alert(`Failed to send email: ${msg}`);
       }
     } catch (e) {
       console.error("Publish failed:", e);
@@ -2012,12 +2060,22 @@ const TransmittalForm = () => {
       {/* Email Section */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
         <div className="md:col-span-1">
-          <label className="text-sm">
-            Recipients (comma/semicolon separated):
+          <label className="text-sm font-semibold">
+            TO (Auto-fetched - TL & Client PM):
           </label>
           <input
-            value={toEmails}
-            onChange={(e) => setToEmails(e.target.value)}
+            value={autoToEmails}
+            readOnly
+            className="w-full border p-2 rounded bg-gray-100 cursor-not-allowed"
+            placeholder="Auto-fetched from project"
+            title="Automatically populated from project's TL and Client PM email addresses"
+          />
+          <label className="text-sm mt-2 block">
+            CC (Optional - Additional Recipients):
+          </label>
+          <input
+            value={ccEmails}
+            onChange={(e) => setCcEmails(e.target.value)}
             className="w-full border p-2 rounded"
             placeholder="email1@example.com; email2@example.com"
           />

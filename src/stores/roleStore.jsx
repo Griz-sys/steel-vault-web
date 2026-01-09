@@ -156,6 +156,15 @@ const useRoleStore = create((set, get) => ({
 
   clearRoleData: () =>
     set({ roleData: { ...initialRoleData } }),
+
+  // Reset store (for logout)
+  resetStore: () =>
+    set({
+      roleData: { ...initialRoleData },
+      roles: [],
+      menuPermissionOptions: defaultMenuPermissionOptions,
+      customPermissionOptions: defaultCustomPermissionOptions,
+    }),
 }));
 
 export default useRoleStore;
