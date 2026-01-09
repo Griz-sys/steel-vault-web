@@ -1,6 +1,6 @@
 'use client';
 import React, { useEffect, useState, useRef } from 'react';
-import { FaFolder, FaFileArchive, FaFileAlt, FaTimes } from 'react-icons/fa';
+import { FaFolder, FaFileArchive, FaFileAlt, FaTimes, FaInfoCircle } from 'react-icons/fa';
 import useClientStore from '../../../../stores/clientStore';
 
 const FolderStructure = () => {
@@ -84,7 +84,19 @@ const FolderStructure = () => {
     <div className="p-6 space-y-4 text-sm">
       {/* MAIN ZIP */}
       <div className="flex items-center space-x-4">
-        <label className="font-semibold whitespace-nowrap">MAIN ZIP</label>
+        <label className="font-semibold whitespace-nowrap flex items-center gap-2">
+          MAIN ZIP
+          <FaInfoCircle
+            className="text-blue-500 cursor-pointer"
+            title={
+              "Define how Uploaded (drawings) and Extra files are routed: " +
+              "each ADD FILES rule filters by Source (Uploaded/Extra), then Electronic Name, " +
+              "then Extension, then Item Category (Shop/Erection/Part for Uploaded). " +
+              "Rules are applied in that priority and each file goes to exactly one folder. " +
+              "Files not matched by any rule are placed in an Other/ folder in the final ZIP."
+            }
+          />
+        </label>
         <input
           value={mainZip}
           onChange={(e) => setMainZip(e.target.value)}
@@ -139,15 +151,17 @@ const FolderStructure = () => {
               </div>
 
               <div className="grid grid-cols-4 gap-4 mt-2">
-                <label>Item Category</label>
+                <label>Item Category (Uploaded)</label>
                 <select
                   className="border rounded px-2 py-1"
                   value={section.fileDetails.category}
                   onChange={(e) => updateFileDetail(index, 'category', e.target.value)}
                 >
                   <option value="">Item Category</option>
-                  <option value="Anchor Bolt">ANCHOR BOLT & ERECTION DRAWINGS</option>
-                  <option value="Fabrication">FABRICATION DRAWINGS</option>
+                  <option value="All">ALL</option>
+                  <option value="Shop Drawing">SHOP DRAWING</option>
+                  <option value="Erection Drawing">ANCHOR BOLT & ERECTION DRAWINGS</option>
+                  <option value="Part Drawing">PART DRAWING</option>
                 </select>
 
                 <label>Size</label>
@@ -167,9 +181,37 @@ const FolderStructure = () => {
                   value={section.fileDetails.extension}
                   onChange={(e) => updateFileDetail(index, 'extension', e.target.value)}
                 >
+                  <option value="All">All</option>
                   <option value="pdf">pdf</option>
-                  <option value="docx">docx</option>
-                  <option value="xlsx">xlsx</option>
+                  <option value="dxf">dxf</option>
+                  <option value="nc">nc</option>
+                  <option value="nc1">nc1</option>
+                  <option value="kss">kss</option>
+                  <option value="xml">xml</option>
+                  <option value="smlx">smlx</option>
+                  <option value="eje">eje</option>
+                  <option value="xsr">xsr</option>
+                  <option value="dwg">dwg</option>
+                  <option value="xls">xls</option>
+                  <option value="db1">db1</option>
+                  <option value="ifc">ifc</option>
+                  <option value="tbp">tbp</option>
+                  <option value="zip">zip</option>
+                  <option value="stp">stp</option>
+                  <option value="bswx">bswx</option>
+                  <option value="step">step</option>
+                  <option value="xfr">xfr</option>
+                  <option value="sfr">sfr</option>
+                  <option value="nwc">nwc</option>
+                  <option value="nwd">nwd</option>
+                  <option value="rvt">rvt</option>
+                  <option value="doc">doc</option>
+                  <option value="agtx">agtx</option>
+                  <option value="xcr">xcr</option>
+                  <option value="pfxt">pfxt</option>
+                  <option value="epm">epm</option>
+                  <option value="enc">enc</option>
+                  <option value="txt">txt</option>
                 </select>
 
                 <label>Electronic Name</label>
@@ -179,13 +221,44 @@ const FolderStructure = () => {
                   onChange={(e) => updateFileDetail(index, 'electronicName', e.target.value)}
                 >
                   <option value="All">All</option>
-                  <option value="Drawing">Drawing</option>
-                  <option value="Report">Report</option>
+                  <option value="FabTrol">FabTrol</option>
+                  <option value="FabSuite">FabSuite</option>
+                  <option value="Bolt List">Bolt List</option>
+                  <option value="ABM">ABM</option>
+                  <option value="3D Model">3D Model</option>
+                  <option value="shop bolt">shop bolt</option>
+                  <option value="field bolt">field bolt</option>
+                  <option value="Hardware">Hardware</option>
+                  <option value="Hold">Hold</option>
+                  <option value="Paint">Paint</option>
+                  <option value="MODEL">MODEL</option>
+                  <option value="Drawing_List">Drawing_List</option>
+                  <option value="FieldBolt">FieldBolt</option>
+                  <option value="Field Shop">Field Shop</option>
+                  <option value="Field">Field</option>
+                  <option value="Material List">Material List</option>
+                  <option value="Shop">Shop</option>
+                  <option value="BOLT">BOLT</option>
+                  <option value="STUD">STUD</option>
+                  <option value="EPM">EPM</option>
+                  <option value="rvt">rvt</option>
+                  <option value="bswx">bswx</option>
+                  <option value="nwc">nwc</option>
+                  <option value="nwd">nwd</option>
+                  <option value="Stud List">Stud List</option>
+                  <option value="AML">AML</option>
+                  <option value="Count List">Count List</option>
+                  <option value="Member count">Member count</option>
+                  <option value="Material List 2">Material List</option>
+                  <option value="Hardware list">Hardware list</option>
+                  <option value="Paint list">Paint list</option>
+                  <option value="Transmittal">Transmittal</option>
+                  <option value="Tekla Model">Tekla Model</option>
                 </select>
               </div>
 
               <div className="flex items-center gap-6 mt-2">
-                {['Uploaded', 'Extra', 'Others'].map((label) => (
+                {['Uploaded', 'Extra'].map((label) => (
                   <label key={label} className="flex items-center space-x-1">
                     <input
                       type="radio"

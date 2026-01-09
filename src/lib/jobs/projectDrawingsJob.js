@@ -524,7 +524,10 @@ class ProjectDrawingService {
 
     // Add package relation
     if (entry.packageId != null) {
-      createData.packageId = entry.packageId;
+      const pkgId = this.safeToBigInt(entry.packageId);
+      if (pkgId != null) {
+        createData.package = { connect: { id: pkgId } };
+      }
     }
 
     // Add category

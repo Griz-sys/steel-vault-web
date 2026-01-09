@@ -6,6 +6,7 @@ import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
 import { uploadToGCSBackgroundJob } from "@/lib/uploadToGCS";
+import { buildZipFromStructure } from "@/lib/clientZipStructure";
 import useDrawingStore from "../../../../src/stores/useDrawingStore";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -241,6 +242,83 @@ const TransmittalForm = () => {
     };
   });
 
+  // Build a flat list of files (Uploaded + Extra) for ZIP routing
+  const buildSubmissionFiles = () => {
+    const files = [];
+
+    const mapCategoryCodeToItemCategory = (cat) => {
+      const raw = (cat || "").toString().trim();
+      if (!raw) return "";
+      const up = raw.toUpperCase();
+      // Direct A/G/W codes from Excel
+      if (up === "A") return "Shop Drawing";
+      if (up === "G") return "Erection Drawing";
+      if (up === "W") return "Part Drawing";
+      // Legacy text labels from Excel (same logic as normalizeCategory)
+      if (up.startsWith("SHOP") || up === "S" || up.startsWith("FABRICATION")) {
+        return "Shop Drawing";
+      }
+      if (
+        up.startsWith("ERECTION") ||
+        up.includes("ANCHOR BOLT") ||
+        up.includes("ERECTION DRAWING") ||
+        up === "E" ||
+        up === "GA" ||
+        up.includes("GENERAL ARRANGEMENT")
+      ) {
+        return "Erection Drawing";
+      }
+      if (up.includes("PART") || up.includes("COMPONENT") || up === "P") {
+        return "Part Drawing";
+      }
+      return "";
+    };
+
+    // Uploaded drawings (with attachedPdfs)
+    (tableDrawings || []).forEach((d) => {
+      const itemCategory = mapCategoryCodeToItemCategory(d.category);
+      const attachments = Array.isArray(d.attachedPdfs)
+        ? d.attachedPdfs
+        : [];
+
+      attachments.forEach((entry) => {
+        const f = entry?.file || entry;
+        if (!(f instanceof File)) return;
+        const name = f.name || "";
+        const ext = (name.split(".").pop() || "").toLowerCase();
+        files.push({
+          source: "Uploaded",
+          file: f,
+          name,
+          extension: ext,
+          itemCategory,
+        });
+      });
+    });
+
+    const addExtras = (list) => {
+      const arr = Array.isArray(list) ? list : [];
+      arr.forEach((entry) => {
+        const f = entry?.file || entry;
+        if (!(f instanceof File)) return;
+        const name = f.name || "";
+        const ext = (name.split(".").pop() || "").toLowerCase();
+        files.push({
+          source: "Extra",
+          file: f,
+          name,
+          extension: ext,
+          itemCategory: "",
+        });
+      });
+    };
+
+    addExtras(approvedExtras);
+    addExtras(approvedModels);
+
+    return files;
+  };
+
   // Refs for header info
   const jobNoRef = useRef();
   const coordinatorRef = useRef();
@@ -320,61 +398,193 @@ const TransmittalForm = () => {
   //   saveAs(content, `${zipName || 'Drawing'}.zip`);
   // };
 
-  // Helper to create Complete Log Excel (DB-backed) and return as Blob
+  // Shared DTO mapper: normalize a ProjectDrawing row from /api/project-drawings
+  const mapProjectDrawing = (row) => {
+    if (!row) return null;
+    const drawingNo = row.drgNo || row.drawingNo || row.drawingnumber || "";
+    const revision = row.revision || row.rev || row.rev_mark || "";
+    const title = row.title || row.item || row.description || "";
+    const sheetName = row.sheet_name || drawingNo || "";
+    const sheetQty = Number(row.assy_qty || row.sheetQty || 1) || 1;
+    const drawingType = row.category || row.drawingType || "";
+    const status = row.status || "";
+    // issuedFor is not a dedicated column; prefer rev_remark, then remark
+    const issuedFor = row.rev_remark || row.issuedFor || row.remark || "";
+    const submittalNo = row.submittalNo || row.submittal_no || null;
+    const transmittalNo = row.transmittalNo || row.transmittal_no || null;
+    const remarks = row.remarks || row.remark || "";
+    const fileNames = [];
+
+    // 1) Direct columns
+    if (row.fileName) fileNames.push(row.fileName);
+    if (Array.isArray(row.fileNames)) fileNames.push(...row.fileNames);
+
+    // 2) metadata/meta JSON (old and new jobs store fileNames here)
+    let metadata = row.metadata;
+    let meta = row.meta;
+    try {
+      if (typeof metadata === "string") metadata = JSON.parse(metadata);
+    } catch {}
+    try {
+      if (typeof meta === "string") meta = JSON.parse(meta);
+    } catch {}
+    const pushFrom = (src) => {
+      if (!src) return;
+      if (Array.isArray(src.fileNames)) {
+        src.fileNames.forEach((n) => {
+          if (n && !fileNames.includes(n)) fileNames.push(String(n));
+        });
+      }
+      if (src.fileName && !fileNames.includes(src.fileName)) {
+        fileNames.push(String(src.fileName));
+      }
+    };
+    pushFrom(metadata);
+    pushFrom(meta);
+
+    return {
+      raw: row,
+      drawingNo,
+      revision,
+      title,
+      sheetName,
+      sheetQty,
+      drawingType,
+      status,
+      issuedFor,
+      submittalNo,
+      transmittalNo,
+      issueDate: row.issueDate || row.createdAt || null,
+      remarks,
+      fileNames,
+    };
+  };
+
+  // Helper to create Complete Log Excel and return as Blob
+  // Rule: Complete Log must contain everything in the Submittal Log
+  // PLUS all DB history for the project.
   const createCompleteLogBlob = async (projectIdNum, pkgIdResolved) => {
-    // Fetch drawings (include full history)
-    const qp = new URLSearchParams({
-      projectId: String(projectIdNum),
-      all: "1",
-    });
-    if (pkgIdResolved != null) qp.set("packageId", String(pkgIdResolved));
-    const res = await fetch(`/api/project-drawings?${qp.toString()}`, {
-      cache: "no-store",
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err?.error || res.statusText);
+    let rowsAll = [];
+    try {
+      if (projectIdNum) {
+        const qpAll = new URLSearchParams({
+          projectId: String(projectIdNum),
+          all: "1",
+        });
+        const resAll = await fetch(`/api/project-drawings?${qpAll.toString()}`, {
+          cache: "no-store",
+        });
+        if (resAll.ok) {
+          rowsAll = (await resAll.json()) || [];
+        }
+      }
+    } catch (e) {
+      console.error("Failed to fetch drawings for Complete Log (all)", e);
     }
-    const rows = await res.json();
-    if (!Array.isArray(rows) || rows.length === 0) {
-      throw new Error("No drawings found for Complete Log");
+
+    // Build submittal-source rows using the same rules as createSubmittalLogBlob:
+    //  - Prefer DB rows filtered by projectId+packageId
+    //  - Fallback to current on-screen tableDrawings so current transmittal is always included
+    let submittalSourceRows = [];
+    try {
+      if (projectIdNum) {
+        const qp = new URLSearchParams({
+          projectId: String(projectIdNum),
+        });
+        if (pkgIdResolved != null) qp.set("packageId", String(pkgIdResolved));
+
+        const res = await fetch(`/api/project-drawings?${qp.toString()}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const dbRows = (await res.json()) || [];
+          if (Array.isArray(dbRows) && dbRows.length > 0) {
+            submittalSourceRows = dbRows;
+          }
+        }
+      }
+    } catch (e) {
+      console.error("Failed to fetch submittal rows for Complete Log", e);
     }
+
+    // If DB had no submittal rows, fall back to on-screen table
+    if (!Array.isArray(submittalSourceRows) || submittalSourceRows.length === 0) {
+      submittalSourceRows = (tableDrawings || []).map((d) => ({
+        drgNo: d.drawingNo,
+        title: d.desc,
+        sheet_name: d.sheetSize,
+        assy_qty: d.itemQty,
+        category: d.category,
+        revision: d.rev,
+        issueDate:
+          d.dateSentForApproval || d.dateSentForFab || new Date().toISOString(),
+        status: d.void ? "VOID" : "",
+        remark: d.remark,
+      }));
+    }
+
+    // Combine: all project history + submittal source rows, then dedupe
+    const combined = [...(Array.isArray(rowsAll) ? rowsAll : []), ...submittalSourceRows];
+    const seenKeys = new Set();
+    const deduped = [];
+    combined.forEach((row) => {
+      const dr = row.drgNo || row.drawingNo || "";
+      const rev = row.revision || row.rev || "";
+      const cat = row.category || "";
+      const key = `${dr}::${rev}::${cat}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        deduped.push(row);
+      }
+    });
+
+    // Map to shared DTO shape and sort (may be empty; we still return a valid sheet)
+    const mapped = deduped
+      .map(mapProjectDrawing)
+      .filter(Boolean)
+      .sort((a, b) => {
+        const dn = String(a.drawingNo || "").localeCompare(
+          String(b.drawingNo || "")
+        );
+        if (dn !== 0) return dn;
+        return String(a.revision || "").localeCompare(
+          String(b.revision || "")
+        );
+      });
 
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet("Complete Log");
+    const ws = wb.addWorksheet("Drawing Complete Log");
 
-    // Header block
-    ws.addRow([
-      "PROJECT NAME",
-      projectName || "",
-      "PACKAGE",
-      selectedPackageName || (pkgIdResolved ? `#${pkgIdResolved}` : "All"),
-    ]);
-    ws.addRow(["DATE", new Date().toISOString().slice(0, 10)]);
-    ws.addRow([]);
-
-    // Columns and header
+    // Columns and header (column order fixed)
     ws.columns = [
       { key: "sno", width: 6 },
       { key: "drawingNo", width: 22 },
       { key: "title", width: 36 },
-      { key: "category", width: 12 },
+      { key: "sheetName", width: 22 },
+      { key: "sheetQty", width: 10 },
+      { key: "drawingType", width: 16 },
       { key: "revision", width: 10 },
-      { key: "createdAt", width: 20 },
+      { key: "issueDate", width: 16 },
       { key: "status", width: 14 },
-      { key: "fileNames", width: 40 },
+      { key: "issuedFor", width: 18 },
+      { key: "remarks", width: 24 },
     ];
+
     const headerRow = ws.addRow([
       "S.No",
       "Drawing No",
-      "Title/Item",
-      "Category",
+      "Sheet Title",
+      "Sheet Name",
+      "Sheet Qty",
+      "Drawing Type",
       "Revision",
-      "Issue Date/Time",
+      "Issue Date",
       "Status",
-      "File Name(s)",
+      "Issued For",
+      "Remarks",
     ]);
     headerRow.font = { bold: true };
+    headerRow.alignment = { vertical: "middle", horizontal: "center" };
 
     // Robust issueDate normalization: handles ISO strings, Date, or nested objects/metadata
     const normalizeIssueDate = (row) => {
@@ -475,52 +685,40 @@ const TransmittalForm = () => {
       return "";
     };
 
-    rows.forEach((r, idx) => {
-      const drawingNo = r.drgNo || "";
-      const title = r.title || r.item || "";
-      const category = r.category || "";
-      const revision = r.revision || "";
-      const issueDate = normalizeCreatedAt(r) || normalizeIssueDate(r);
-      // Normalize status display: map historical 'SUSPENDED' -> 'VOID'
-      const rawStatus = (r.status || "").toString();
-      const status =
-        rawStatus && rawStatus.toUpperCase() === "SUSPENDED"
-          ? "VOID"
-          : rawStatus;
-      let fileNames = "";
-      try {
-        if (r.fileName) fileNames = String(r.fileName);
-        else if (r.meta && Array.isArray(r.meta.fileNames))
-          fileNames = r.meta.fileNames.join(", ");
-        else if (r.metadata && Array.isArray(r.metadata.fileNames))
-          fileNames = r.metadata.fileNames.join(", ");
-      } catch {}
+    mapped.forEach((m, idx) => {
+      const rawRow = m.raw || m;
+      const issueDate = normalizeIssueDate(rawRow) || normalizeCreatedAt(rawRow);
+      const statusText = (m.status || "").toString();
+      let remarksCell = m.remarks || "";
+      if (Array.isArray(m.fileNames) && m.fileNames.length) {
+        const filesJoined = m.fileNames.join(", ");
+        remarksCell = remarksCell
+          ? `${remarksCell} | Files: ${filesJoined}`
+          : filesJoined;
+      }
+
       const added = ws.addRow([
         idx + 1,
-        drawingNo,
-        title,
-        category,
-        revision,
+        m.drawingNo,
+        m.title,
+        m.sheetName,
+        m.sheetQty,
+        m.drawingType,
+        m.revision,
         issueDate,
-        status,
-        fileNames,
+        statusText,
+        m.issuedFor,
+        remarksCell,
       ]);
-      if (String(status).toUpperCase() === "VOID") {
-        added.fill = {
-          type: "pattern",
-          pattern: "solid",
-          fgColor: { argb: "FFFFC7CE" },
-        };
-        added.font = { color: { argb: "FF9C0006" } };
-      }
-    });
 
-    const headerRowIndex = 4;
-    ws.autoFilter = {
-      from: { row: headerRowIndex, column: 1 },
-      to: { row: headerRowIndex + rows.length, column: 8 },
-    };
-    ws.getRow(headerRowIndex).font = { bold: true };
+      added.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+      added.border = {
+        top: { style: "thin" },
+        left: { style: "thin" },
+        bottom: { style: "thin" },
+        right: { style: "thin" },
+      };
+    });
 
     const buffer = await wb.xlsx.writeBuffer();
     return new Blob([buffer], {
@@ -528,118 +726,229 @@ const TransmittalForm = () => {
     });
   };
 
-  // Helper: Generate ZIP with folder structure containing drawings, extras, models, and logs
-  const generateZipWithDrawings = async (pdfBlob, excelBlob) => {
-    const zip = new JSZip();
-    const rootFolder = zip.folder("Drawing");
+  // Helper: create Submittal Log Excel (DB-backed, filtered by package/submittal) and return Blob
+  const createSubmittalLogBlob = async (projectIdNum, pkgIdResolved) => {
+    const buildWorkbook = (mappedRows = []) => {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Drawing Submittal Log");
 
-    const getCategoryFolder = (cat) => {
-      if (cat === "A") return "Shop Drawings";
-      if (cat === "G") return "Erection Drawings";
-      if (cat === "W") return "Part Drawings";
-      return "Other Drawings";
-    };
+      ws.columns = [
+        { key: "sno", width: 6 },
+        { key: "drawingNo", width: 22 },
+        { key: "title", width: 36 },
+        { key: "sheetName", width: 22 },
+        { key: "sheetQty", width: 10 },
+        { key: "drawingType", width: 16 },
+        { key: "revision", width: 10 },
+        { key: "issueDate", width: 16 },
+        { key: "status", width: 14 },
+        { key: "issuedFor", width: 18 },
+        { key: "remarks", width: 24 },
+      ];
 
-    // Add drawings from store
-    (storeDrawings || []).forEach((d) => {
-      if (d.attachedPdfs && d.attachedPdfs.length) {
-        const folderName = getCategoryFolder(d.category?.toString().trim());
-        const subFolder = rootFolder.folder(folderName);
-        d.attachedPdfs.forEach((file) => {
-          const actualFile = file?.file || file;
-          subFolder.file(actualFile.name, actualFile);
-        });
-      }
-    });
+      const headerRow = ws.addRow([
+        "S.No",
+        "Drawing No",
+        "Sheet Title",
+        "Sheet Name",
+        "Sheet Qty",
+        "Drawing Type",
+        "Revision",
+        "Issue Date",
+        "Status",
+        "Issued For",
+        "Remarks",
+      ]);
+      headerRow.font = { bold: true };
+      headerRow.alignment = { vertical: "middle", horizontal: "center" };
 
-    // Helper to add files grouped by extension
-    const addToZipByExtension = (filesArray) => {
-      if (!filesArray || !filesArray.length) return;
-      filesArray.forEach((file) => {
-        if (!file?.file && !(file instanceof File)) return;
-        const actualFile = file?.file || file;
-        const ext =
-          actualFile.name.split(".").pop()?.toUpperCase() || "UNKNOWN";
-        const extFolder = zip.folder(ext);
-        extFolder.file(actualFile.name, actualFile);
+      const normalizeIssueDate = (row) => {
+        let metadata = row?.metadata;
+        let meta = row?.meta;
+        try {
+          if (typeof metadata === "string") metadata = JSON.parse(metadata);
+        } catch {}
+        try {
+          if (typeof meta === "string") meta = JSON.parse(meta);
+        } catch {}
+        let v =
+          row?.issueDate ??
+          metadata?.issueDate ??
+          metadata?.issue_date ??
+          meta?.issueDate ??
+          meta?.issue_date ??
+          row?.createdAt;
+        try {
+          if (!v) return "";
+          if (v instanceof Date) return v.toISOString().slice(0, 10);
+          if (typeof v === "string") {
+            const iso = v.match(/\d{4}-\d{2}-\d{2}/);
+            if (iso) return iso[0];
+            const d = new Date(v);
+            if (!isNaN(d)) return d.toISOString().slice(0, 10);
+            return v;
+          }
+        } catch {}
+        return "";
+      };
+
+      mappedRows.forEach((m, idx) => {
+        const rawRow = m.raw || m;
+        const issueDate = normalizeIssueDate(rawRow);
+        const statusText = (m.status || "").toString();
+
+        const added = ws.addRow([
+          idx + 1,
+          m.drawingNo,
+          m.title,
+          m.sheetName,
+          m.sheetQty,
+          m.drawingType,
+          m.revision,
+          issueDate,
+          statusText,
+          m.issuedFor,
+          m.remarks,
+        ]);
+
+        added.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+        added.border = {
+          top: { style: "thin" },
+          left: { style: "thin" },
+          bottom: { style: "thin" },
+          right: { style: "thin" },
+        };
       });
+
+      return wb;
     };
-    addToZipByExtension(approvedExtras);
-    addToZipByExtension(approvedModels);
 
-    // Add transmittal PDF and Excel
-    const transBaseName =
-      (transmittalName && transmittalName.trim()) ||
-      makeLogBase("DrawingTransmittalLog");
-    zip.file(`${transBaseName}.pdf`, pdfBlob);
-    zip.file(`${transBaseName}.xlsx`, excelBlob);
-
-    // Optional: add Complete Log if enabled
-    if (completeLogEnabled) {
-      try {
-        // Resolve projectId and packageId
-        let projectIdNum =
-          selectedProjectId != null && /^\d+$/.test(String(selectedProjectId))
-            ? Number(selectedProjectId)
-            : null;
-        if (!projectIdNum) {
-          try {
-            const pres = await fetch("/api/projects", {
-              method: "GET",
-              headers: { "Content-Type": "application/json" },
-            });
-            if (pres.ok) {
-              const pj = await pres.json();
-              const found = (pj || []).find(
-                (p) =>
-                  String(p.projectNo) === String(projectNo) ||
-                  String(p.name) === String(projectNo) ||
-                  String(p.projectName) === String(projectNo) ||
-                  String(p.id) === String(projectNo)
-              );
-              if (found) projectIdNum = Number(found.id);
-            }
-          } catch {}
-        }
-        let pkgIdResolved = null;
-        if (projectIdNum) {
-          try {
-            const resp = await fetch(
-              `/api/packages?projectId=${Number(projectIdNum)}`,
-              { cache: "no-store" }
-            );
-            if (resp.ok) {
-              const list = await resp.json();
-              const needle = String(selectedPackageName || "")
-                .trim()
-                .toLowerCase();
-              const match = (list || []).find((p) => {
-                const nm = String(p?.name || "")
-                  .trim()
-                  .toLowerCase();
-                const pn = String(p?.packageNumber || "")
-                  .trim()
-                  .toLowerCase();
-                return (nm && nm === needle) || (pn && pn === needle);
-              });
-              if (match?.id != null) pkgIdResolved = Number(match.id);
-            }
-          } catch {}
-        }
-        if (projectIdNum) {
-          const completeBlob = await createCompleteLogBlob(
-            projectIdNum,
-            pkgIdResolved
-          );
-          const completeBaseName = makeLogBase("DrawingCompleteLog");
-          zip.file(`${completeBaseName}.xlsx`, completeBlob);
-        }
-      } catch (e) {
-        console.warn("Complete Log generation skipped:", e?.message || e);
-      }
+    // If we don't have a valid projectId, still return an empty sheet
+    if (!projectIdNum) {
+      const wb = buildWorkbook([]);
+      const buffer = await wb.xlsx.writeBuffer();
+      return new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
     }
 
-    // Generate and return the ZIP blob
+    let rows = [];
+    try {
+      const qp = new URLSearchParams({
+        projectId: String(projectIdNum),
+      });
+      if (pkgIdResolved != null) qp.set("packageId", String(pkgIdResolved));
+
+      const res = await fetch(`/api/project-drawings?${qp.toString()}` , {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        rows = (await res.json()) || [];
+      }
+    } catch (e) {
+      console.error("Failed to fetch drawings for Submittal Log", e);
+    }
+
+    let sourceRows = [];
+    if (Array.isArray(rows) && rows.length > 0) {
+      sourceRows = rows;
+    } else {
+      // Fallback: use current on-screen table so Submittal Log isn't empty
+      sourceRows = (tableDrawings || []).map((d) => ({
+        drgNo: d.drawingNo,
+        title: d.desc,
+        sheet_name: d.sheetSize,
+        assy_qty: d.itemQty,
+        category: d.category,
+        revision: d.rev,
+        issueDate:
+          d.dateSentForApproval || d.dateSentForFab || new Date().toISOString(),
+        status: d.void ? "VOID" : "",
+        remark: d.remark,
+      }));
+    }
+
+    const mapped = sourceRows
+      .map(mapProjectDrawing)
+      .filter(Boolean)
+      .sort((a, b) => {
+        const dn = String(a.drawingNo || "").localeCompare(
+          String(b.drawingNo || "")
+        );
+        if (dn !== 0) return dn;
+        return String(a.revision || "").localeCompare(
+          String(b.revision || "")
+        );
+      });
+
+    const wb = buildWorkbook(mapped);
+    const buffer = await wb.xlsx.writeBuffer();
+    return new Blob([buffer], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+  };
+
+  // Helper: generate ZIP using client-specific folderStructure JSON + logs
+  const generateZipWithDrawings = async (zipBaseName, pdfBlob, projectIdNum, pkgIdResolved) => {
+    const zip = new JSZip();
+    const safeBase = zipBaseName || makeLogBase("DrawingTransmittalLog");
+    const files = buildSubmissionFiles();
+
+    // Load client-specific folderStructure JSON
+    let folderStructure = null;
+    try {
+      if (selectedClientId) {
+        const res = await fetch(
+          `/api/client-folder-structure?clientId=${selectedClientId}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          folderStructure = data?.folderStructure || data || null;
+        }
+      }
+    } catch (err) {
+      console.error("Failed to load client folderStructure:", err);
+    }
+
+    // 1) Route files through JSON-defined structure (folders + nested ZIPs)
+    let usedIndices = new Set();
+    try {
+      const result = await buildZipFromStructure(zip, folderStructure, files);
+      if (result && result.usedIndices instanceof Set) {
+        usedIndices = result.usedIndices;
+      }
+    } catch (err) {
+      console.error("Error while building ZIP from folderStructure:", err);
+    }
+
+    // 2) Any unmatched files -> Other/ at ZIP root (with console warning)
+    const unmatchedNames = [];
+    if (files.length) {
+      const otherFolder = zip.folder("Other");
+      files.forEach((f, idx) => {
+        if (!usedIndices.has(idx)) {
+          otherFolder.file(f.name, f.file);
+          unmatchedNames.push(f.name);
+        }
+      });
+    }
+    if (unmatchedNames.length) {
+      console.warn(
+        "Some files did not match any folderStructure rule. Placed under Other/:",
+        unmatchedNames
+      );
+    }
+
+    // 3) Logs at ZIP root (do not rely on hard-coded folders)
+    zip.file(`${safeBase}_Transmittal.pdf`, pdfBlob);
+
+    const submittalBlob = await createSubmittalLogBlob(projectIdNum, pkgIdResolved);
+    zip.file(`${safeBase}_Submittal_Log.xlsx`, submittalBlob);
+
+    const completeBlob = await createCompleteLogBlob(projectIdNum, pkgIdResolved);
+    zip.file(`${safeBase}_Complete_Log.xlsx`, completeBlob);
+
     return await zip.generateAsync({ type: "blob" });
   };
 
@@ -901,8 +1210,64 @@ const TransmittalForm = () => {
       // Removed duplicate /api/project-drawings call to prevent double processing
     } catch {}
 
-    // --- ZIP LOGIC ---
-    const zipContent = await generateZipWithDrawings(pdfBlob, excelBlob);
+    // --- ZIP LOGIC (logs only) ---
+    // Resolve projectId and packageId for DB-backed logs
+    let projectIdNum =
+      selectedProjectId != null && /^\d+$/.test(String(selectedProjectId))
+        ? Number(selectedProjectId)
+        : null;
+    if (!projectIdNum) {
+      try {
+        const pres = await fetch("/api/projects", {
+          method: "GET",
+          headers: { "Content-Type": "application/json" },
+        });
+        if (pres.ok) {
+          const pj = await pres.json();
+          const found = (pj || []).find(
+            (p) =>
+              String(p.projectNo) === String(projectNo) ||
+              String(p.name) === String(projectNo) ||
+              String(p.projectName) === String(projectNo) ||
+              String(p.id) === String(projectNo)
+          );
+          if (found) projectIdNum = Number(found.id);
+        }
+      } catch {}
+    }
+
+    let pkgIdResolved = null;
+    if (projectIdNum) {
+      try {
+        const resp = await fetch(
+          `/api/packages?projectId=${Number(projectIdNum)}`,
+          { cache: "no-store" }
+        );
+        if (resp.ok) {
+          const list = await resp.json();
+          const needle = String(selectedPackageName || "")
+            .trim()
+            .toLowerCase();
+          const match = (list || []).find((p) => {
+            const nm = String(p?.name || "")
+              .trim()
+              .toLowerCase();
+            const pn = String(p?.packageNumber || "")
+              .trim()
+              .toLowerCase();
+            return (nm && nm === needle) || (pn && pn === needle);
+          });
+          if (match?.id != null) pkgIdResolved = Number(match.id);
+        }
+      } catch {}
+    }
+
+    const zipContent = await generateZipWithDrawings(
+      zipName,
+      pdfBlob,
+      projectIdNum,
+      pkgIdResolved ?? undefined
+    );
     alert("Download completed!");
     saveAs(zipContent, `${zipName || "Drawing"}.zip`);
   };
@@ -1260,22 +1625,68 @@ const TransmittalForm = () => {
         item.itemQty,
       ]);
 
-      const finalSheetData = [...headerSheetData, ...tableSheetData];
-      const ws = XLSX.utils.aoa_to_sheet(finalSheetData);
-      XLSX.utils.book_append_sheet(wb, ws, "Transmittal");
-
-      const excelBlob = new Blob(
-        [XLSX.write(wb, { bookType: "xlsx", type: "array" })],
-        {
-          type: "application/octet-stream",
-        }
-      );
-
-      // Generate ZIP with folder structure
+      // --- Build logs-only ZIP (Transmittal PDF + DB-backed Excel logs) ---
       setUploadPhase("uploading");
-      console.log("[TransmittalForm] Generating ZIP with drawings...");
-      const zipBlob = await generateZipWithDrawings(pdfBlob, excelBlob);
-      console.log("[TransmittalForm] ZIP generated, size:", zipBlob.size);
+      console.log("[TransmittalForm] Generating logs ZIP...");
+
+      // Resolve projectId and packageId for DB-backed logs
+      let projectIdNum =
+        projectIdToSend != null && /^\d+$/.test(String(projectIdToSend))
+          ? Number(projectIdToSend)
+          : null;
+      if (!projectIdNum) {
+        try {
+          const pres = await fetch("/api/projects", {
+            method: "GET",
+            headers: { "Content-Type": "application/json" },
+          });
+          if (pres.ok) {
+            const pj = await pres.json();
+            const found = (pj || []).find(
+              (p) =>
+                String(p.projectNo) === String(projectNo) ||
+                String(p.name) === String(projectNo) ||
+                String(p.projectName) === String(projectNo) ||
+                String(p.id) === String(projectNo)
+            );
+            if (found) projectIdNum = Number(found.id);
+          }
+        } catch {}
+      }
+
+      let pkgIdResolvedForLogs = pkgIdResolved ?? null;
+      if (!pkgIdResolvedForLogs && projectIdNum) {
+        try {
+          const resp = await fetch(
+            `/api/packages?projectId=${Number(projectIdNum)}`,
+            { cache: "no-store" }
+          );
+          if (resp.ok) {
+            const list = await resp.json();
+            const needle = String(selectedPackageName || "")
+              .trim()
+              .toLowerCase();
+            const match = (list || []).find((p) => {
+              const nm = String(p?.name || "")
+                .trim()
+                .toLowerCase();
+              const pn = String(p?.packageNumber || "")
+                .trim()
+                .toLowerCase();
+              return (nm && nm === needle) || (pn && pn === needle);
+            });
+            if (match?.id != null) pkgIdResolvedForLogs = Number(match.id);
+          }
+        } catch {}
+      }
+
+      const zipBlob = await generateZipWithDrawings(
+        zipName,
+        pdfBlob,
+        projectIdNum,
+        pkgIdResolvedForLogs ?? undefined
+      );
+      console.log("[TransmittalForm] Logs ZIP generated, size:", zipBlob.size);
 
       // Upload ZIP to S3
       setUploadProgress(50);
