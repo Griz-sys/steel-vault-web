@@ -50,6 +50,16 @@ export function AddClientPMDialog({
     }
   }, [isEdit, initialData]);
 
+  // When opening for a *new* Client PM, reset fields and generate a random password
+  useEffect(() => {
+    if (!isEdit && dialogOpen) {
+      setName("");
+      setEmail("");
+      setClientId("");
+      setPassword(randomPassword());
+    }
+  }, [dialogOpen, isEdit]);
+
   useEffect(() => {
     if (!dialogOpen) return;
     setLoading(true);

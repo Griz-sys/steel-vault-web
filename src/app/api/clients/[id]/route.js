@@ -3,8 +3,9 @@ import { prisma } from "@/lib/prisma.js";
 
 export const runtime = 'nodejs';
 
-export async function PATCH(req, { params }) {
+export async function PATCH(req, context) {
   try {
+    const { params } = await context;
     const id = Number(params.id);
     const data = await req.json();
     const updated = await prisma.client.update({ where: { id }, data });
@@ -15,8 +16,9 @@ export async function PATCH(req, { params }) {
   }
 }
 
-export async function DELETE(req, { params }) {
+export async function DELETE(req, context) {
   try {
+    const { params } = await context;
     const id = Number(params.id);
     
     // Check if client exists

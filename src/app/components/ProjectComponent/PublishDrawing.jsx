@@ -1992,21 +1992,39 @@ const PublishDrawing = () => {
                   </InfoPopover>
                 </div>
                 <div className="flex gap-2 items-center flex-wrap">
+                  {/* Hidden input, triggered by the Browse button for better browser compatibility */}
                   <input
                     type="file"
                     multiple
                     accept=".xls,.xlsx"
                     onChange={handleExcelUpload}
                     ref={excelInputRef}
-                    className="file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-teal-700 file:text-white hover:file:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed"
-                    disabled={!canUploadExcel}
-                    title={
-                      !canUploadExcel
-                        ? "Select Client → Project → Package before uploading Excel"
-                        : undefined
-                    }
+                    className="hidden"
                   />
                   <button
+                    type="button"
+                    onClick={() => {
+                      if (!canUploadExcel) {
+                        alert(
+                          "Select Client 	 Project 	 Package before uploading Excel"
+                        );
+                        return;
+                      }
+                      if (excelInputRef.current) {
+                        excelInputRef.current.click();
+                      }
+                    }}
+                    className="bg-teal-700 text-white px-4 py-1.5 text-sm rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                    title={
+                      !canUploadExcel
+                        ? "Select Client 	 Project 	 Package before uploading Excel"
+                        : undefined
+                    }
+                  >
+                    Browse Excel
+                  </button>
+                  <button
+                    type="button"
                     onClick={attachExcelToTable}
                     className="bg-teal-800 text-white px-4 py-1.5 text-sm rounded disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={!canUploadExcel || !excelFileData.length}
@@ -2051,6 +2069,7 @@ const PublishDrawing = () => {
                   </InfoPopover>
                 </div>
                 <div className="flex gap-2 items-center flex-wrap">
+                  {/* Hidden PDF input; opened by Browse button to avoid issues on some hosted browsers */}
                   <input
                     type="file"
                     multiple
@@ -2059,7 +2078,7 @@ const PublishDrawing = () => {
                     onChange={(e) => {
                       if (!canAttachPDF) {
                         alert(
-                          "Please complete steps: Select Client → Project → Package and attach Excel to load drawings."
+                          "Please complete steps: Select Client 	 Project 	 Package and attach Excel to load drawings."
                         );
                         if (e?.target) e.target.value = "";
                         return;
@@ -2067,15 +2086,32 @@ const PublishDrawing = () => {
                       const files = Array.from(e.target.files || []);
                       setPendingExtraFiles(files);
                     }}
-                    className="file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-700 file:text-white hover:file:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed"
-                    disabled={!canAttachPDF}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!canAttachPDF) {
+                        alert(
+                          "Please complete steps: Select Client 	 Project 	 Package and attach Excel to load drawings."
+                        );
+                        return;
+                      }
+                      if (pdfDrawingsInputRef.current) {
+                        pdfDrawingsInputRef.current.click();
+                      }
+                    }}
+                    className="bg-blue-700 text-white px-4 py-1.5 text-sm rounded disabled:opacity-50 disabled:cursor-not-allowed"
                     title={
                       !canAttachPDF
                         ? "Upload and attach Excel first to load drawings"
                         : undefined
                     }
-                  />
+                  >
+                    Browse PDFs
+                  </button>
                   <button
+                    type="button"
                     className="bg-teal-800 text-white px-4 py-1.5 text-sm rounded disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={!canAttachPDF}
                     onClick={handleAttachFiles}
@@ -2170,8 +2206,19 @@ const PublishDrawing = () => {
                     multiple
                     onChange={(e) => handleFileChange(e, "Extras")}
                     ref={extrasUploadRef}
-                    className="file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-amber-700 file:text-white hover:file:bg-amber-800"
+                    className="hidden"
                   />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (extrasUploadRef.current) {
+                        extrasUploadRef.current.click();
+                      }
+                    }}
+                    className="bg-amber-700 text-white px-3 py-1.5 text-xs rounded hover:bg-amber-800"
+                  >
+                    Browse Extra
+                  </button>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-gray-700">3D Model:</span>
@@ -2180,8 +2227,19 @@ const PublishDrawing = () => {
                     multiple
                     onChange={(e) => handleFileChange(e, "3D Model")}
                     ref={modelInputRef}
-                    className="file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-fuchsia-700 file:text-white hover:file:bg-fuchsia-800"
+                    className="hidden"
                   />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (modelInputRef.current) {
+                        modelInputRef.current.click();
+                      }
+                    }}
+                    className="bg-fuchsia-700 text-white px-3 py-1.5 text-xs rounded hover:bg-fuchsia-800"
+                  >
+                    Browse 3D Model
+                  </button>
                 </div>
               </div>
             </div>

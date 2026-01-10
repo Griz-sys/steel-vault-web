@@ -149,6 +149,7 @@ export function AddProjectDialog({
 
   // Load real lists from server
   useEffect(() => {
+    if (!dialogOpen) return;
     let mounted = true;
     const load = async () => {
       setLoading(true);
@@ -162,7 +163,8 @@ export function AddProjectDialog({
         if (!mounted) return;
         setClients(Array.isArray(cJson) ? cJson.map((x) => ({ id: x.id, name: x.name })) : []);
         setEmployees(Array.isArray(eJson) ? eJson.map((x) => ({ id: x.id, name: x.name })) : []);
-        setClientPMs(Array.isArray(pmJson) ? pmJson.map((x) => ({ id: x.id, name: x.name })) : []);
+        // keep clientId so we can filter PMs by client
+        setClientPMs(Array.isArray(pmJson) ? pmJson.map((x) => ({ id: x.id, name: x.name, clientId: x.clientId })) : []);
       } catch (err) {
         console.warn('Failed to load lists for project dialog', err);
         setClients([]);
@@ -174,11 +176,18 @@ export function AddProjectDialog({
     };
     load();
     return () => { mounted = false; };
-  }, []);
+  }, [dialogOpen]);
 
   function handleChange(e) {
     const { name, value } = e.target;
-    setFormData((d) => ({ ...d, [name]: value }));
+    setFormData((d) => {
+      const next = { ...d, [name]: value };
+      // when client changes, clear any previously selected Client PM
+      if (name === "clientId") {
+        next.clientPm = "";
+      }
+      return next;
+    });
   }
 
   function handleDateChange(key, v) {
@@ -229,6 +238,11 @@ export function AddProjectDialog({
   function title() {
     return isEdit ? "Edit Project" : "Add New Project";
   }
+
+  const selectedClientId = formData.clientId ? Number(formData.clientId) : null;
+  const filteredClientPMs = selectedClientId
+    ? clientPMs.filter((pm) => pm.clientId != null && Number(pm.clientId) === selectedClientId)
+    : clientPMs;
 
   return (
     <div>
@@ -324,7 +338,7 @@ export function AddProjectDialog({
                   <div className="border rounded">
                     <select name="clientPm" value={safe('clientPm')} onChange={handleChange} className="w-full px-3 py-2">
                       <option value="">Select client PM</option>
-                      {clientPMs.map((p) => (
+                      {filteredClientPMs.map((p) => (
                         <option key={p.id} value={p.id}>{p.name}</option>
                       ))}
                     </select>

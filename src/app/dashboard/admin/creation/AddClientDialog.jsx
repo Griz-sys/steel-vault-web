@@ -37,6 +37,7 @@ export function AddClientDialog({
   const [showFolderStructure, setShowFolderStructure] = useState(false);
 
   const folderStructure = useClientStore((s) => s.folderStructure);
+  const setFolderStructure = useClientStore((s) => s.setFolderStructure);
 
   // Revision flags
   const [revApprovalMode, setRevApprovalMode] = useState(false);
@@ -84,8 +85,22 @@ export function AddClientDialog({
       setColBfaDate(Boolean(initialData.colBfaDate));
 
       setSheetSize(initialData.sheetSize || "A0");
+
+      // When editing, hydrate folder structure from the client record (if present)
+      if (initialData.folderStructure) {
+        setFolderStructure(initialData.folderStructure);
+        setShowFolderStructure(true);
+      }
     }
   }, [isEdit, initialData]);
+
+  // When adding a brand-new client, start with a clean folder structure
+  useEffect(() => {
+    if (!dialogOpen && !isEdit) {
+      setFolderStructure({});
+      setShowFolderStructure(false);
+    }
+  }, [dialogOpen, isEdit]);
 
   function handleChange(e) {
     const { name, value } = e.target;

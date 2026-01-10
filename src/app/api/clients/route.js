@@ -21,7 +21,12 @@ export async function GET(req) {
         dbUrl: true, // mapped to DB_URL
         createdAt: true,
         updatedAt: true,
-        // Note: omit companyName and other new fields to prevent column-not-found errors on older DBs
+        // Include JSON configuration + folder structure so Edit dialogs can show existing setup
+        configuration: true,
+        ccListData: true,
+        folderStructure: true,
+        companyName: true,
+        notes: true,
       }
     });
     if (clients.length === 0) return NextResponse.json([]);

@@ -24,6 +24,9 @@ export default function AdminConsole() {
   const [editTL, setEditTL] = useState(null);
   const [editClientPM, setEditClientPM] = useState(null);
 
+  // View state (for all four categories)
+  const [viewItem, setViewItem] = useState<any>(null);
+
   // Search inputs
   const [clientSearch, setClientSearch] = useState("");
   const [projectSearch, setProjectSearch] = useState("");
@@ -70,7 +73,7 @@ export default function AdminConsole() {
   );
 
   // Mini card renderer
-  function miniCard(item, onEdit, onDelete) {
+  function miniCard(item, onEdit, onDelete, onView?) {
     return (
       <div
         key={item.id}
@@ -78,6 +81,14 @@ export default function AdminConsole() {
       >
         <div className="truncate">{item.name}</div>
         <div className="flex gap-2">
+          {onView && (
+            <button
+              onClick={() => onView(item.id)}
+              className="text-sm text-gray-600 hover:underline"
+            >
+              View
+            </button>
+          )}
           <button
             onClick={() => onEdit(item.id)}
             className="text-sm text-blue-600 hover:underline"
@@ -128,6 +139,26 @@ export default function AdminConsole() {
     if (type === "clientpm") {
       setEditClientPM(findItem(clientPMsList));
       setOpenAddClientPM(true);
+    }
+  };
+
+  const handleView = (type: "client" | "project" | "tl" | "clientpm", id: string | number | bigint) => {
+    const findItem = (list: any[]) => list.find((x) => String(x.id) === String(id)) || null;
+    if (type === "client") {
+      const item = findItem(clientsList);
+      if (item) setViewItem({ type, item });
+    }
+    if (type === "project") {
+      const item = findItem(projectsList);
+      if (item) setViewItem({ type, item });
+    }
+    if (type === "tl") {
+      const item = findItem(tlsList);
+      if (item) setViewItem({ type, item });
+    }
+    if (type === "clientpm") {
+      const item = findItem(clientPMsList);
+      if (item) setViewItem({ type, item });
     }
   };
 
@@ -224,7 +255,8 @@ export default function AdminConsole() {
                   miniCard(
                     c,
                     (id) => handleEdit("client", id),
-                    (id) => handleDelete("client", id)
+                    (id) => handleDelete("client", id),
+                    (id) => handleView("client", id)
                   )
                 );
               })()
@@ -272,6 +304,12 @@ export default function AdminConsole() {
                   >
                     <div className="truncate">{p.name}</div>
                     <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleView("project", p.id)}
+                        className="text-sm text-gray-600 hover:underline"
+                      >
+                        View
+                      </button>
                       <button
                         onClick={() => handleEdit("project", p.id)}
                         className="text-sm text-blue-600 hover:underline"
@@ -329,7 +367,8 @@ export default function AdminConsole() {
                   miniCard(
                     t,
                     (id) => handleEdit("tl", id),
-                    (id) => handleDelete("tl", id)
+                    (id) => handleDelete("tl", id),
+                    (id) => handleView("tl", id)
                   )
                 );
               })()
@@ -373,7 +412,8 @@ export default function AdminConsole() {
                   miniCard(
                     m,
                     (id) => handleEdit("clientpm", id),
-                    (id) => handleDelete("clientpm", id)
+                    (id) => handleDelete("clientpm", id),
+                    (id) => handleView("clientpm", id)
                   )
                 );
               })()
@@ -381,6 +421,93 @@ export default function AdminConsole() {
           </div>
         </div>
       </div>
+
+      {/* Dialog placeholders */}
+      {viewItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <div className="bg-white rounded-lg shadow-lg max-w-lg w-full p-4">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-lg font-semibold">
+                  View {viewItem.type === "client" && "Client"}
+                  {viewItem.type === "project" && "Project"}
+                  {viewItem.type === "tl" && "Team Lead"}
+                  {viewItem.type === "clientpm" && "Client PM"}
+                </h3>
+                <p className="text-xs text-gray-500">Read-only details.</p>
+              </div>
+              <button
+                onClick={() => setViewItem(null)}
+                className="text-sm text-gray-500 hover:text-gray-700"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="space-y-1 text-sm text-gray-800 max-h-[60vh] overflow-auto">
+              {viewItem.type === "client" && (
+                <>
+                  <p><span className="font-semibold">ID:</span> {viewItem.item?.id}</p>
+                  <p><span className="font-semibold">Name:</span> {viewItem.item?.name}</p>
+                  {viewItem.item?.email && (
+                    <p><span className="font-semibold">Email:</span> {viewItem.item.email}</p>
+                  )}
+                  {viewItem.item?.contactNo && (
+                    <p><span className="font-semibold">Contact:</span> {viewItem.item.contactNo}</p>
+                  )}
+                </>
+              )}
+
+              {viewItem.type === "project" && (
+                <>
+                  <p><span className="font-semibold">ID:</span> {viewItem.item?.id}</p>
+                  <p><span className="font-semibold">Name:</span> {viewItem.item?.name}</p>
+                  {viewItem.item?.solProjectNo && (
+                    <p><span className="font-semibold">SOL Project No:</span> {viewItem.item.solProjectNo}</p>
+                  )}
+                  {viewItem.item?.client && (
+                    <p><span className="font-semibold">Client:</span> {viewItem.item.client.name} (ID: {viewItem.item.client.id})</p>
+                  )}
+                  {viewItem.item?.solTL && (
+                    <p><span className="font-semibold">Team Lead:</span> {viewItem.item.solTL.name}</p>
+                  )}
+                  {viewItem.item?.clientPM && (
+                    <p><span className="font-semibold">Client PM:</span> {viewItem.item.clientPM.name}</p>
+                  )}
+                  {viewItem.item?.status && (
+                    <p><span className="font-semibold">Status:</span> {viewItem.item.status}</p>
+                  )}
+                </>
+              )}
+
+              {(viewItem.type === "tl" || viewItem.type === "clientpm") && (
+                <>
+                  <p><span className="font-semibold">ID:</span> {viewItem.item?.id}</p>
+                  <p><span className="font-semibold">Name:</span> {viewItem.item?.name}</p>
+                  {viewItem.item?.email && (
+                    <p><span className="font-semibold">Email:</span> {viewItem.item.email}</p>
+                  )}
+                  {viewItem.item?.contactNo && (
+                    <p><span className="font-semibold">Contact:</span> {viewItem.item.contactNo}</p>
+                  )}
+                  {viewItem.item?.userType && (
+                    <p><span className="font-semibold">User Type:</span> {viewItem.item.userType}</p>
+                  )}
+                  {viewItem.item?.clientId && (
+                    <p><span className="font-semibold">Client ID:</span> {viewItem.item.clientId}</p>
+                  )}
+                  {viewItem.item?.createdAt && (
+                    <p><span className="font-semibold">Created:</span> {new Date(viewItem.item.createdAt).toLocaleString()}</p>
+                  )}
+                  <p className="text-xs text-red-600 mt-2">
+                    Password is securely stored and cannot be viewed. Use edit/reset flows to change it.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Dialog placeholders */}
       {/* Add Project Dialog (wired to Projects "New" button) */}
@@ -479,33 +606,42 @@ export default function AdminConsole() {
         isEdit={!!editClientPM}
         onRequestAddClient={() => setOpenAddClient(true)}
         onAdded={async (data) => {
-          if (editClientPM && editClientPM.id) {
-            await fetch(`/api/users/${editClientPM.id}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...data, userType: "client" }),
-            });
-          } else {
-            await fetch("/api/users", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...data, userType: "client" }),
-            });
+          try {
+            let res: Response;
+            if (editClientPM && editClientPM.id) {
+              res = await fetch(`/api/users/${editClientPM.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...data, userType: "client" }),
+              });
+            } else {
+              res = await fetch("/api/users", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...data, userType: "client" }),
+              });
+            }
+
+            if (!res.ok) {
+              let msg = "Failed to save Client PM";
+              try {
+                const body = await res.json();
+                if (body?.error) msg = body.error;
+              } catch {
+                // ignore JSON parse errors
+              }
+              alert(msg);
+              return;
+            }
+
+            setEditClientPM(null);
+            setOpenAddClientPM(false);
+            mutateClientPMs();
+          } catch (err: any) {
+            alert(err?.message || "Failed to save Client PM");
           }
-          setEditClientPM(null);
-          setOpenAddClientPM(false);
-          mutateClientPMs();
         }}
       />
-
-      {openAddClientPM && (
-        <div className="fixed inset-0 flex items-end justify-center p-4">
-          {/* Client PM Dialog Placeholder */}
-          <div className="bg-white p-4 rounded shadow">
-            Client PM Dialog Placeholder
-          </div>
-        </div>
-      )}
     </div>
   );
 }
