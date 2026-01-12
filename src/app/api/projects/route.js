@@ -229,7 +229,12 @@ export async function GET(req) {
           clientPM: { select: { id: true, name: true, email: true } },
         },
       });
-      return NextResponse.json(serializeForJson(projects));
+      // Explicitly include clientPm (numeric user ID) in response for client PM filtering
+      const mapped = projects.map(p => ({
+        ...p,
+        clientPm: p.clientPm || null, // ensure clientPm field is always present
+      }));
+      return NextResponse.json(serializeForJson(mapped));
     } catch (error) {
       console.error("❌ Error fetching projects:", error);
       return NextResponse.json({ error: "Failed to fetch projects" }, { status: 500 });

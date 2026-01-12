@@ -2026,15 +2026,8 @@ const PublishDrawing = () => {
                   <button
                     type="button"
                     onClick={attachExcelToTable}
-                    className="bg-teal-800 text-white px-4 py-1.5 text-sm rounded disabled:opacity-50 disabled:cursor-not-allowed"
-                    disabled={!canUploadExcel || !excelFileData.length}
-                    title={
-                      !canUploadExcel
-                        ? "Complete previous steps first"
-                        : !excelFileData.length
-                        ? "Upload Excel first"
-                        : undefined
-                    }
+                    className="bg-teal-800 text-white px-4 py-1.5 text-sm rounded hover:bg-teal-900"
+                    title="Attach uploaded Excel rows to the table"
                   >
                     Attach .xls File
                   </button>

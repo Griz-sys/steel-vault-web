@@ -118,8 +118,9 @@ const TransmittalForm = () => {
         if (!match || cancelled) return;
 
         // Map common fields safely. These keys are guessed based on typical schema and earlier API includes.
-        // 1) FABRICATOR JOB NO. -> Prefer Project.ClientprojectNo, then Client.clientJobNo
+        // 1) FABRICATOR JOB NO. -> Client Project Number (Project.projectNo, not SOL's projectNo)
         const clientProjNo =
+          match?.projectNo ||
           match?.ClientprojectNo ||
           match?.clientProjectNo ||
           match?.client_project_no ||
@@ -141,10 +142,10 @@ const TransmittalForm = () => {
           match.client?.contactPerson ||
           "";
         setIfEmpty(coordinatorRef, pmName);
-        // 3) SOL JOB NO
+        // 3) SOL JOB NO -> use solJobNo (distinct from projectNo)
         setIfEmpty(
           solJobNoRef,
-          match.solJobNo || match.solJob || match.projectNo || ""
+          match.solJobNo || match.solJob || ""
         );
         // 4) FABRICATOR NAME -> Prefer Client.name; fallback to embedded project.client
         setIfEmpty(
