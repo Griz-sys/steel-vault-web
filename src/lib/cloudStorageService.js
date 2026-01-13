@@ -14,13 +14,17 @@ export class CloudStorageService {
   constructor() {
     this.provider = 's3'; // Migrated to AWS S3
     this.bucketName = getBucketName();
-    
-    if (!this.bucketName) {
+    this._initialized = !!this.bucketName;
+  }
+
+  _ensureInitialized() {
+    if (!this._initialized) {
       throw new Error('AWS_S3_BUCKET environment variable is not set');
     }
   }
 
   async exists(objectPath) {
+    this._ensureInitialized();
     const s3 = getS3Client();
     try {
       await s3.send(new HeadObjectCommand({
@@ -184,13 +188,32 @@ export class CloudStorageService {
   }
 }
 
-// Export singleton instance
-export const cloudStorage = new CloudStorageService();
+// Lazy singleton instance - only create when accessed
+let _cloudStorageInstance = null;
+
+export function getCloudStorage() {
+  if (!_cloudStorageInstance) {
+    _cloudStorageInstance = new CloudStorageService();
+  }
+  return _cloudStorageInstance;
+}
+
+// Export getter for backward compatibility
+export const cloudStorage = new Proxy({}, {
+  get(target, prop) {
+    const instance = getCloudStorage();
+    if (typeof instance[prop] === 'function') {
+      return instance[prop].bind(instance);
+    }
+    return instance[prop];
+  }
+});
 
 // Helper functions for backward compatibility
 export async function uploadToCloud(objectPath, data, options = {}) {
+  const storage = getCloudStorage();
   if (Buffer.isBuffer(data)) {
-    return await cloudStorage.uploadBuffer(objectPath, data, options);
+    return await storage.uploadBuffer(objectPath, data, options);
   } else if (data && typeof data.pipe === 'function') {
     return await cloudStorage.uploadStream(objectPath, data, options);
   } else {

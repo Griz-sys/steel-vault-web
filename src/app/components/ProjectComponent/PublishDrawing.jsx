@@ -220,6 +220,9 @@ const PublishDrawing = () => {
   const [uploadedExcelFiles, setUploadedExcelFiles] = useState([]); // keep File[] for ZIP
   const [activeTab, setActiveTab] = useState("Drawings");
   const [excelFileData, setExcelFileData] = useState([]);
+  const [excelProcessing, setExcelProcessing] = useState(false); // Track Excel processing state
+  const [selectedExcelFileName, setSelectedExcelFileName] = useState(""); // Display selected file name
+  const [excelProcessingStatus, setExcelProcessingStatus] = useState(""); // Status message
   const [projects, setProjects] = useState([]);
   const [allProjects, setAllProjects] = useState([]);
   const [baseProjects, setBaseProjects] = useState([]); // allowed projects for current user
@@ -980,22 +983,57 @@ const PublishDrawing = () => {
   const handleExcelUpload = useCallback(
     (e) => {
       // Enforce: client -> project -> package before uploading Excel
-      if (selectedClientId == null)
-        return alert("Please select a Client first.");
-      if (!selectedProjectId) return alert("Please select a Project first.");
-      if (!selectedPackageId) return alert("Please select a Package first.");
-      if (!useDrawingStore.getState().projectNo)
-        return alert("Please select a Project No. first.");
+      if (selectedClientId == null) {
+        alert("Please select a Client first.");
+        if (e?.target) e.target.value = "";
+        return;
+      }
+      if (!selectedProjectId) {
+        alert("Please select a Project first.");
+        if (e?.target) e.target.value = "";
+        return;
+      }
+      if (!selectedPackageId) {
+        alert("Please select a Package first.");
+        if (e?.target) e.target.value = "";
+        return;
+      }
+      if (!useDrawingStore.getState().projectNo) {
+        alert("Please select a Project No. first.");
+        if (e?.target) e.target.value = "";
+        return;
+      }
 
       const files = Array.from(e.target.files || []);
-      if (!files.length) return;
+      if (!files.length) {
+        if (e?.target) e.target.value = "";
+        return;
+      }
+
+      // Update selected file name display
+      if (files.length === 1) {
+        setSelectedExcelFileName(files[0].name);
+      } else {
+        setSelectedExcelFileName(`${files.length} files selected`);
+      }
 
       // Keep actual File objects to include in ZIP later
       setUploadedExcelFiles((prev) => [...safeArr(prev), ...files]);
 
+      // Set processing state
+      setExcelProcessing(true);
+      setExcelProcessingStatus(`Processing ${files.length} file(s)...`);
+
+      let processedCount = 0;
+      let errorCount = 0;
+      const totalFiles = files.length;
+
       // Enqueue parse-excel job on server so CPU parsing is offloaded to worker
       files.forEach(async (file) => {
         try {
+          console.log(`[Excel Upload] Processing file: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`);
+          setExcelProcessingStatus(`Processing ${file.name}... (${processedCount + errorCount + 1}/${totalFiles})`);
+          
           // Always enqueue parse-excel; worker does parsing on server
           const arrayBuffer = await file.arrayBuffer();
           const b64 = toBase64(arrayBuffer);
@@ -1006,13 +1044,25 @@ const PublishDrawing = () => {
             uploaderId: user?.id || null,
             fileBase64: b64,
           };
+          
           const resp = await fetch("/api/jobs/enqueue", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ type: "parse-excel", payload }),
           });
-          if (!resp.ok) throw new Error("Failed to enqueue parse job");
-          const { jobId } = await resp.json();
+          
+          if (!resp.ok) {
+            const errorText = await resp.text();
+            throw new Error(`Failed to enqueue parse job: ${resp.status} ${errorText || resp.statusText}`);
+          }
+          
+          const result = await resp.json();
+          if (!result || !result.jobId) {
+            throw new Error("Invalid response from server: missing jobId");
+          }
+          
+          const { jobId } = result;
+          console.log(`[Excel Upload] Job enqueued: ${jobId} for file: ${file.name}`);
 
           // Robust poll with max attempts and cancellation
           let attempts = 0;
@@ -1021,36 +1071,82 @@ const PublishDrawing = () => {
             attempts++;
             try {
               const s = await fetch(`/api/jobs/${jobId}`);
-              if (!s.ok) throw new Error("Job status fetch failed");
+              if (!s.ok) {
+                throw new Error(`Job status fetch failed: ${s.status} ${s.statusText}`);
+              }
               const js = await s.json();
               const job = js && js.job ? js.job : js;
-              if (!job) throw new Error("No job");
+              if (!job) throw new Error("No job found in response");
+              
               if (job.status === "succeeded") {
                 const rows = job.result?.rows || [];
+                console.log(`[Excel Upload] Successfully parsed ${rows.length} rows from ${file.name}`);
                 setExcelFileData((prev) => [...prev, ...rows]);
+                processedCount++;
+                
+                // Update status
+                if (processedCount + errorCount === totalFiles) {
+                  setExcelProcessingStatus(`✅ Processed ${processedCount} file(s) successfully`);
+                  setExcelProcessing(false);
+                  if (processedCount > 0) {
+                    const fileNameEl = document.getElementById('excel-file-name');
+                    if (fileNameEl) {
+                      fileNameEl.textContent = `${file.name} - ${rows.length} rows parsed ✓`;
+                      fileNameEl.className = 'text-sm text-green-600';
+                    }
+                  }
+                } else {
+                  setExcelProcessingStatus(`Processing... (${processedCount + errorCount + 1}/${totalFiles})`);
+                }
                 return; // done
               }
+              
               if (job.status === "failed") {
-                throw new Error(job.error || "Parse job failed");
+                const errorMsg = job.error || "Parse job failed";
+                console.error(`[Excel Upload] Job failed for ${file.name}:`, errorMsg);
+                throw new Error(errorMsg);
               }
+              
               if (attempts >= maxAttempts) {
-                throw new Error("Parse job timed out");
+                throw new Error(`Parse job timed out after ${maxAttempts} seconds`);
               }
+              
               const id = setTimeout(poll, 1000);
               pollTimersRef.current.add(id);
             } catch (err) {
-              console.warn("[PublishDrawing] poll error", err?.message || err);
-              alert(err?.message || "Excel parse failed");
+              console.error(`[Excel Upload] Poll error for ${file.name}:`, err);
+              errorCount++;
+              
+              if (processedCount + errorCount === totalFiles) {
+                setExcelProcessing(false);
+                if (errorCount === totalFiles) {
+                  setExcelProcessingStatus(`❌ All files failed to process`);
+                  alert(`Failed to process Excel file: ${file.name}\n\nError: ${err.message}\n\nPlease check:\n1. File is a valid Excel file (.xls or .xlsx)\n2. File is not corrupted\n3. Worker is running on server\n4. Browser console for more details`);
+                } else {
+                  setExcelProcessingStatus(`⚠️ Processed ${processedCount} file(s), ${errorCount} failed`);
+                  alert(`${processedCount} file(s) processed successfully, ${errorCount} file(s) had errors.\n\nLast error: ${err.message}`);
+                }
+              } else {
+                setExcelProcessingStatus(`Processing... (${processedCount + errorCount + 1}/${totalFiles}) - Error: ${err.message}`);
+              }
             }
           };
           poll();
         } catch (err) {
-          console.warn("[PublishDrawing] enqueue parse-excel failed", err?.message || err);
-          alert(err?.message || "Failed to process Excel file");
+          console.error(`[Excel Upload] Enqueue failed for ${file.name}:`, err);
+          errorCount++;
+          
+          if (processedCount + errorCount === totalFiles) {
+            setExcelProcessing(false);
+            setExcelProcessingStatus(`❌ Failed to process files`);
+            alert(`Failed to process Excel file: ${file.name}\n\nError: ${err.message}\n\nPlease check:\n1. Network connection\n2. Server is running\n3. Worker is running\n4. Browser console (F12) for details`);
+          } else {
+            setExcelProcessingStatus(`Processing... (${processedCount + errorCount + 1}/${totalFiles}) - Error: ${err.message}`);
+          }
         }
       });
     },
-    [drawings.length, selectedClientId, selectedProjectId, selectedPackageId]
+    [drawings.length, selectedClientId, selectedProjectId, selectedPackageId, user?.id]
   );
 
   const attachExcelToTable = useCallback(() => {
@@ -2026,11 +2122,31 @@ const PublishDrawing = () => {
                   <button
                     type="button"
                     onClick={attachExcelToTable}
-                    className="bg-teal-800 text-white px-4 py-1.5 text-sm rounded hover:bg-teal-900"
+                    disabled={!excelFileData.length || excelProcessing}
+                    className="bg-teal-800 text-white px-4 py-1.5 text-sm rounded hover:bg-teal-900 disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Attach uploaded Excel rows to the table"
                   >
                     Attach .xls File
                   </button>
+                </div>
+                {/* File name and status display */}
+                <div className="mt-2 space-y-1">
+                  {selectedExcelFileName && (
+                    <div id="excel-file-name" className="text-sm text-gray-600">
+                      {selectedExcelFileName}
+                    </div>
+                  )}
+                  {excelProcessing && (
+                    <div className="text-sm text-blue-600 flex items-center gap-2">
+                      <span className="animate-spin">⏳</span>
+                      {excelProcessingStatus || "Processing..."}
+                    </div>
+                  )}
+                  {excelFileData.length > 0 && !excelProcessing && (
+                    <div className="text-sm text-green-600">
+                      ✓ {excelFileData.length} row(s) ready to attach
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2433,3 +2549,4 @@ const PublishDrawing = () => {
 };
 
 export default PublishDrawing;
+

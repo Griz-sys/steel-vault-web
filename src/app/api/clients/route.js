@@ -9,35 +9,74 @@ const S3_BUCKET = getBucketName();
 
 export async function GET(req) {
   try {
-    // Fetch clients selecting only columns that are guaranteed to exist in the current DB
-    // This avoids failures when the live DB is missing newer optional columns (e.g., companyName)
-    const clients = await prisma.client.findMany({
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        contactNo: true,
-        address: true,
-        dbUrl: true, // mapped to DB_URL
-        createdAt: true,
-        updatedAt: true,
-        // Include JSON configuration + folder structure so Edit dialogs can show existing setup
-        configuration: true,
-        ccListData: true,
-        folderStructure: true,
-        companyName: true,
-        notes: true,
-      }
-    });
-    if (clients.length === 0) return NextResponse.json([]);
+    // Introspect columns to handle varying schema
+    const cols = await prisma.$queryRaw`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Client'`;
+    const colSet = new Set((cols || []).map((r) => r.column_name || r.column_Name || r.COLUMN_NAME));
+    
+    const pick = (...names) => names.find((n) => n && colSet.has(n)) || null;
+    const q = (c) => `"${c}"`;
+    
+    // Build SELECT list dynamically
+    const selectParts = [
+      `${q('id')} AS "id"`,
+      `${q('name')} AS "name"`,
+      pick('email') ? `${q('email')} AS "email"` : `NULL AS "email"`,
+      pick('contactNo', 'contactno') ? `${q(pick('contactNo', 'contactno'))} AS "contactNo"` : `NULL AS "contactNo"`,
+      pick('address') ? `${q('address')} AS "address"` : `NULL AS "address"`,
+      pick('DB_URL', 'dbUrl', 'dburl') ? `${q(pick('DB_URL', 'dbUrl', 'dburl'))} AS "dbUrl"` : `NULL AS "dbUrl"`,
+      pick('createdAt', 'createdat') ? `${q(pick('createdAt', 'createdat'))} AS "createdAt"` : `NULL AS "createdAt"`,
+      pick('updatedAt', 'updatedat') ? `${q(pick('updatedAt', 'updatedat'))} AS "updatedAt"` : `NULL AS "updatedAt"`,
+      pick('configuration') ? `${q('configuration')} AS "configuration"` : `'{}'::jsonb AS "configuration"`,
+      pick('ccListData', 'cclistdata') ? `${q(pick('ccListData', 'cclistdata'))} AS "ccListData"` : `'[]'::jsonb AS "ccListData"`,
+      pick('folderStructure', 'folderstructure') ? `${q(pick('folderStructure', 'folderstructure'))} AS "folderStructure"` : `'{}'::jsonb AS "folderStructure"`,
+      pick('companyName', 'companyname') ? `${q(pick('companyName', 'companyname'))} AS "companyName"` : `NULL AS "companyName"`,
+      pick('notes') ? `${q('notes')} AS "notes"` : `NULL AS "notes"`,
+    ];
+    
+    const sql = `SELECT ${selectParts.join(', ')} FROM "Client" ORDER BY ${q('id')} ASC`;
+    const clients = await prisma.$queryRawUnsafe(sql);
+    
+    if (!clients || clients.length === 0) return NextResponse.json([]);
 
-    const clientIds = clients.map(c => c.id);
-    // Group project counts by client & status
-    const grouped = await prisma.project.groupBy({
-      by: ['clientId', 'status'],
-      where: { clientId: { in: clientIds } },
-      _count: { _all: true }
-    });
+    const clientIds = clients.map(c => Number(c.id)).filter(id => Number.isFinite(id));
+    
+    // Check Project table columns
+    const projCols = await prisma.$queryRaw`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Project'`;
+    const projColSet = new Set((projCols || []).map((r) => r.column_name || r.column_Name || r.COLUMN_NAME));
+    const projPick = (...names) => names.find((n) => n && projColSet.has(n)) || null;
+    const projQ = (c) => `"${c}"`;
+    
+    const clientIdCol = projPick('clientId', 'clientid');
+    const statusCol = projPick('status');
+    
+    let grouped = [];
+    if (clientIdCol && clientIds.length > 0) {
+      // Build placeholders for IN clause
+      const placeholders = clientIds.map((_, i) => `$${i + 1}`).join(', ');
+      if (statusCol) {
+        // Use raw SQL for groupBy to handle schema variations
+        const groupSql = `
+          SELECT ${projQ(clientIdCol)} AS "clientId", 
+                 ${projQ(statusCol)} AS "status", 
+                 COUNT(*)::int AS "count"
+          FROM "Project"
+          WHERE ${projQ(clientIdCol)} IN (${placeholders})
+          GROUP BY ${projQ(clientIdCol)}, ${projQ(statusCol)}
+        `;
+        grouped = await prisma.$queryRawUnsafe(groupSql, ...clientIds);
+      } else {
+        // No status column, just count by client
+        const groupSql = `
+          SELECT ${projQ(clientIdCol)} AS "clientId", 
+                 'UNKNOWN' AS "status", 
+                 COUNT(*)::int AS "count"
+          FROM "Project"
+          WHERE ${projQ(clientIdCol)} IN (${placeholders})
+          GROUP BY ${projQ(clientIdCol)}
+        `;
+        grouped = await prisma.$queryRawUnsafe(groupSql, ...clientIds);
+      }
+    }
 
     // Aggregate counts
     const ACTIVE_STATUSES = new Set(['Live', 'PLANNING', 'IN_PROGRESS']); // treat legacy 'Live' & new statuses as active
@@ -45,9 +84,9 @@ export async function GET(req) {
 
     const statsMap = new Map();
     for (const row of grouped) {
-      const key = row.clientId;
-      const status = row.status || 'UNKNOWN';
-      const count = row._count._all;
+      const key = Number(row.clientId);
+      const status = (row.status || 'UNKNOWN').toString();
+      const count = Number(row.count || 0);
       const bucket = statsMap.get(key) || { total: 0, active: 0, completed: 0 };
       bucket.total += count;
       if (ACTIVE_STATUSES.has(status)) bucket.active += count;
