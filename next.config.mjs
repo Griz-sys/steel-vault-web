@@ -9,8 +9,24 @@ const __dirname = dirname(__filename);
 const nextConfig = {
   // Enable standalone output for Docker optimization
   output: 'standalone',
-  webpack: (config) => {
+  // Optimize xlsx package imports for better bundling
+  experimental: {
+    optimizePackageImports: ['xlsx'],
+  },
+  webpack: (config, { isServer }) => {
     config.resolve.alias['@'] = path.resolve(__dirname, 'src');
+    
+    // Fix for xlsx library in production builds (client-side)
+    // xlsx library tries to use Node.js modules that don't exist in browser
+    if (!isServer) {
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        path: false,
+        crypto: false,
+      };
+    }
+    
     return config;
   },
   async rewrites() {
