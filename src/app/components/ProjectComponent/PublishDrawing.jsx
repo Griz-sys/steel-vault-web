@@ -234,6 +234,7 @@ const PublishDrawing = () => {
   const [selectedProjectId, setLocalSelectedProjectId] = useState(null);
   const [packages, setPackages] = useState([]);
   const [selectedPackageId, setSelectedPackageId] = useState("");
+  const [showManagePackages, setShowManagePackages] = useState(false);
 
   // Previous submissions (per package) UI state
   const [prevOpen, setPrevOpen] = useState(false);
@@ -1947,6 +1948,8 @@ const PublishDrawing = () => {
           ))}
         </select>
 
+        
+
         <label className="font-semibold">Project No.</label>
         <select
           value={projectNo}
@@ -2031,6 +2034,62 @@ const PublishDrawing = () => {
         >
           Previous
         </button>
+
+        <button
+          type="button"
+          className="ml-2 px-2 py-1 text-xs rounded bg-red-600 text-white hover:bg-red-700"
+          onClick={() => setShowManagePackages(true)}
+          title="Manage packages"
+        >
+          Manage
+        </button>
+
+        {showManagePackages && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center">
+            <div className="absolute inset-0 bg-black/40" onClick={() => setShowManagePackages(false)} />
+            <div className="relative z-60 w-full max-w-xl bg-white rounded shadow-lg p-4">
+              <div className="flex items-center justify-between mb-3">
+                <div className="font-semibold">Manage Packages</div>
+                <button className="text-sm px-2" onClick={() => setShowManagePackages(false)}>Close</button>
+              </div>
+              <div className="space-y-2 max-h-72 overflow-auto">
+                {(packages || []).length === 0 && (
+                  <div className="text-sm text-gray-600">No packages</div>
+                )}
+                {(packages || []).map((p) => (
+                  <div key={p.id} className="flex items-center justify-between border rounded px-2 py-1">
+                    <div className="text-sm">{p.name || p.packageNumber || `Package ${p.id}`}</div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="px-2 py-0.5 text-xs rounded bg-red-600 text-white hover:bg-red-700"
+                        onClick={async () => {
+                          const ok = confirm(`Delete package ${p.name || p.packageNumber || p.id}? This will fail if drawings are linked.`);
+                          if (!ok) return;
+                          try {
+                            const r = await fetch(`/api/packages?id=${p.id}`, { method: 'DELETE' });
+                            const data = await r.json().catch(() => null);
+                            if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+                            setPackages((prev) => (Array.isArray(prev) ? prev.filter((x) => String(x.id) !== String(p.id)) : []));
+                            // clear current selection if it was deleted
+                            if (String(selectedPackageId) === String(p.id)) {
+                              setSelectedPackageId('');
+                              setSelectedPackage(null);
+                            }
+                          } catch (e) {
+                            alert('Delete failed: ' + (e?.message || e));
+                          }
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         <label className="font-semibold">Project Name</label>
         <input

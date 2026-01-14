@@ -135,7 +135,7 @@ export async function POST(req) {
     });
 
     if (!S3_BUCKET) {
-      console.warn("AWS_S3_BUCKET not set; skipping S3 folder creation.");
+      console.warn("Storage bucket not set (SPACES_BUCKET or AWS_S3_BUCKET); skipping folder creation.");
     } else {
       try {
         const s3 = getS3Client();

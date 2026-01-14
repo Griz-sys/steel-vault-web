@@ -80,7 +80,7 @@ export default function DocumentLogPage() {
     "logType",
     "submittal",
     "formattedIssueDate",
-    "uploadedAt",
+    "formattedDate",
   ];
 
   // Download handler: fetch signed URL and trigger download

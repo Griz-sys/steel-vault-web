@@ -96,3 +96,31 @@ export async function POST(req) {
     return NextResponse.json({ error: e?.message || 'Failed to create package' }, { status: 500 });
   }
 }
+
+// Delete a package by id (query param `id` or `packageId`).
+export async function DELETE(req) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const idParam = searchParams.get('id') || searchParams.get('packageId');
+    const id = Number(idParam);
+    if (!id || !Number.isFinite(id)) {
+      return NextResponse.json({ error: 'id (package id) required' }, { status: 400 });
+    }
+
+    // Check for linked drawings to avoid accidental data loss
+    const pkg = await prisma.projectPackage.findUnique({
+      where: { id: BigInt(id) },
+      include: { projectDrawings: { select: { id: true } } },
+    });
+    if (!pkg) return NextResponse.json({ error: 'package not found' }, { status: 404 });
+    if (pkg.projectDrawings && pkg.projectDrawings.length > 0) {
+      return NextResponse.json({ error: 'package has linked drawings; remove them first' }, { status: 400 });
+    }
+
+    await prisma.projectPackage.delete({ where: { id: BigInt(id) } });
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    console.error('DELETE /api/packages error:', e?.message || e);
+    return NextResponse.json({ error: e?.message || 'Failed to delete package' }, { status: 500 });
+  }
+}

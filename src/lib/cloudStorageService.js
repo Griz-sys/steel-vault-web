@@ -12,14 +12,14 @@ import { pipeline } from 'stream/promises';
 
 export class CloudStorageService {
   constructor() {
-    this.provider = 's3'; // Migrated to AWS S3
+    this.provider = 's3'; // Uses S3-compatible provider (DigitalOcean Spaces)
     this.bucketName = getBucketName();
     this._initialized = !!this.bucketName;
   }
 
   _ensureInitialized() {
     if (!this._initialized) {
-      throw new Error('AWS_S3_BUCKET environment variable is not set');
+      throw new Error('Storage bucket environment variable (SPACES_BUCKET) is not set');
     }
   }
 

@@ -7,6 +7,7 @@ export const runtime = 'nodejs';
 
 // Safely serialize BigInt values for JSON responses
 function serializeForJson(value) {
+  if (value instanceof Date) return value.toISOString();
   if (typeof value === 'bigint') return value.toString();
   if (Array.isArray(value)) return value.map(serializeForJson);
   if (value && typeof value === 'object') {

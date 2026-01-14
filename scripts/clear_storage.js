@@ -3,11 +3,11 @@
   scripts/clear_storage.js
 
   Usage (PowerShell):
-    # For AWS S3:
-    $env:AWS_ACCESS_KEY_ID='your-key';
-    $env:AWS_SECRET_ACCESS_KEY='your-secret';
-    $env:AWS_S3_BUCKET='your-bucket';
-    $env:AWS_REGION='us-east-1';
+    # For DigitalOcean Spaces (S3-compatible):
+    $env:SPACES_ACCESS_KEY='your-key';
+    $env:SPACES_SECRET_KEY='your-secret';
+    $env:SPACES_BUCKET='your-bucket';
+    $env:SPACES_REGION='nyc3';
     # Common:
     $env:CONFIRM='YES';
     $env:CLEAR_S3='true';
@@ -39,7 +39,7 @@ async function main() {
   if (doS3) {
     const bucketName = getBucketName();
     if (!bucketName) {
-      console.error('AWS_S3_BUCKET not set; cannot clear storage.');
+      console.error('Storage bucket not set (SPACES_BUCKET or AWS_S3_BUCKET); cannot clear storage.');
       process.exit(1);
     }
 

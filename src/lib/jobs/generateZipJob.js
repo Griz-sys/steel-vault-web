@@ -13,7 +13,7 @@ export async function handleGenerateZip(job, prisma) {
 
   const first = objectPaths[0] || '';
   let bucket = envBucket;
-  if (!bucket) throw new Error('AWS_S3_BUCKET environment variable not configured');
+  if (!bucket) throw new Error('Storage bucket environment variable not configured (SPACES_BUCKET or AWS_S3_BUCKET)');
 
   const destPath = (payload.destinationPath) || `transmittals/${payload.projectId || 'unknown'}/${zipName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 
@@ -95,6 +95,7 @@ export async function handleGenerateZip(job, prisma) {
   }
 
   function serializeForJson(value) {
+    if (value instanceof Date) return value.toISOString();
     if (typeof value === 'bigint') return value.toString();
     if (Array.isArray(value)) return value.map(serializeForJson);
     if (value && typeof value === 'object') {
