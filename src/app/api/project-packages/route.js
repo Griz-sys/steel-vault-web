@@ -36,3 +36,38 @@ export async function POST(req) {
     return NextResponse.json({ error: e?.message || 'Failed to create package' }, { status: 500 });
   }
 }
+
+// Delete a package by id (query `id` or body { id })
+export async function DELETE(req) {
+  try {
+    const url = new URL(req.url);
+    const idParam = url.searchParams.get('id');
+    let id = idParam ? Number(idParam) : null;
+    if (!id) {
+      // try body
+      try {
+        const body = await req.json();
+        id = body?.id ? Number(body.id) : null;
+      } catch {}
+    }
+    if (!id || !Number.isFinite(id)) {
+      return NextResponse.json({ error: 'id required' }, { status: 400 });
+    }
+
+    // Ensure no linked drawings exist to avoid accidental data loss
+    const pkg = await prisma.projectPackage.findUnique({
+      where: { id: BigInt(id) },
+      include: { projectDrawings: { select: { id: true } } },
+    });
+    if (!pkg) return NextResponse.json({ error: 'package not found' }, { status: 404 });
+    if (pkg.projectDrawings && pkg.projectDrawings.length > 0) {
+      return NextResponse.json({ error: 'package has linked drawings; remove them first' }, { status: 400 });
+    }
+
+    await prisma.projectPackage.delete({ where: { id: BigInt(id) } });
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    console.error('DELETE /api/project-packages error:', e?.message || e);
+    return NextResponse.json({ error: e?.message || 'Failed to delete package' }, { status: 500 });
+  }
+}

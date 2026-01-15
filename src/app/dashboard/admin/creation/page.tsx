@@ -11,6 +11,173 @@ import useSWR from "swr";
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
 
+// Component to display password in view modal
+function ViewUserPassword({ viewItem, userId }) {
+  const [passwordCopied, setPasswordCopied] = useState(false);
+  const [showPasswordReset, setShowPasswordReset] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const currentPassword = viewItem?.item?.password;
+
+  function generatePassword() {
+    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let res = "";
+    for (let i = 0; i < 10; i++) res += chars[Math.floor(Math.random() * chars.length)];
+    return res;
+  }
+
+  const handleCopyPassword = async () => {
+    try {
+      await navigator.clipboard.writeText(currentPassword || "");
+      setPasswordCopied(true);
+      setTimeout(() => setPasswordCopied(false), 1500);
+    } catch (e) {
+      // ignore
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!newPassword) {
+      alert("Please enter a password");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/users/${userId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: newPassword }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        alert(`Failed to change password: ${err.error || "Unknown error"}`);
+        return;
+      }
+
+      const updated = await res.json();
+      setShowPasswordReset(false);
+      setNewPassword("");
+      // Update viewItem with new password
+      viewItem.item = { ...viewItem.item, ...updated };
+    } catch (e) {
+      alert(`Error: ${e.message || "Unknown error"}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <p><span className="font-semibold">ID:</span> {viewItem.item?.id}</p>
+      <p><span className="font-semibold">Name:</span> {viewItem.item?.name}</p>
+      {viewItem.item?.email && (
+        <p><span className="font-semibold">Email:</span> {viewItem.item.email}</p>
+      )}
+      {viewItem.item?.contactNo && (
+        <p><span className="font-semibold">Contact:</span> {viewItem.item.contactNo}</p>
+      )}
+      {viewItem.item?.userType && (
+        <p><span className="font-semibold">User Type:</span> {viewItem.item.userType}</p>
+      )}
+      {viewItem.item?.clientId && (
+        <p><span className="font-semibold">Client ID:</span> {viewItem.item.clientId}</p>
+      )}
+      {viewItem.item?.createdAt && (
+        <p><span className="font-semibold">Created:</span> {new Date(viewItem.item.createdAt).toLocaleString()}</p>
+      )}
+      {Array.isArray(viewItem.item?.teaminfo) && viewItem.item.teaminfo.length > 0 && (
+        <div className="mt-2">
+          <div className="font-semibold">Team Members</div>
+          <ul className="list-disc pl-5 text-sm">
+            {viewItem.item.teaminfo.map((m, i) => (
+              <li key={i}>{(m.name || '') + (m.role ? ` — ${m.role}` : '')}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-3 p-3 border rounded bg-blue-50">
+        <div className="font-semibold text-sm mb-2">Password</div>
+        
+        {!showPasswordReset && currentPassword && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={currentPassword}
+                readOnly
+                className="flex-1 px-2 py-1 border rounded bg-white text-sm font-mono"
+              />
+              <button
+                onClick={handleCopyPassword}
+                className="px-2 py-1 bg-blue-600 text-white text-xs rounded hover:bg-blue-700"
+              >
+                {passwordCopied ? "Copied!" : "Copy"}
+              </button>
+            </div>
+            <button
+              onClick={() => {
+                setShowPasswordReset(true);
+                setNewPassword(generatePassword());
+              }}
+              className="text-xs text-blue-600 hover:underline"
+            >
+              Change Password
+            </button>
+          </div>
+        )}
+
+        {!showPasswordReset && !currentPassword && (
+          <button
+            onClick={() => {
+              setShowPasswordReset(true);
+              setNewPassword(generatePassword());
+            }}
+            className="text-xs text-blue-600 hover:underline"
+          >
+            Set Password
+          </button>
+        )}
+
+        {showPasswordReset && (
+          <div className="space-y-2">
+            <input
+              type="text"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="w-full px-2 py-1 border rounded text-sm font-mono"
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => setNewPassword(generatePassword())}
+                className="px-2 py-1 bg-gray-200 text-xs rounded hover:bg-gray-300"
+              >
+                Generate
+              </button>
+              <button
+                onClick={handleResetPassword}
+                disabled={saving}
+                className="px-2 py-1 bg-green-600 text-white text-xs rounded hover:bg-green-700 disabled:opacity-50"
+              >
+                {saving ? "Saving..." : "Save"}
+              </button>
+              <button
+                onClick={() => setShowPasswordReset(false)}
+                className="px-2 py-1 bg-gray-200 text-xs rounded hover:bg-gray-300"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 export default function AdminConsole() {
   // Dialog open flags
   const [openAdd, setOpenAdd] = useState(false);
@@ -133,7 +300,17 @@ export default function AdminConsole() {
       }
     }
     if (type === "tl") {
-      setEditTL(findItem(tlsList));
+      try {
+        const res = await fetch(`/api/users/${id}`);
+        if (res.ok) {
+          const data = await res.json();
+          setEditTL(data);
+        } else {
+          setEditTL(findItem(tlsList));
+        }
+      } catch (e) {
+        setEditTL(findItem(tlsList));
+      }
       setOpenAddTL(true);
     }
     if (type === "clientpm") {
@@ -142,7 +319,7 @@ export default function AdminConsole() {
     }
   };
 
-  const handleView = (type: "client" | "project" | "tl" | "clientpm", id: string | number | bigint) => {
+  const handleView = async (type: "client" | "project" | "tl" | "clientpm", id: string | number | bigint) => {
     const findItem = (list: any[]) => list.find((x) => String(x.id) === String(id)) || null;
     if (type === "client") {
       const item = findItem(clientsList);
@@ -153,12 +330,34 @@ export default function AdminConsole() {
       if (item) setViewItem({ type, item });
     }
     if (type === "tl") {
-      const item = findItem(tlsList);
-      if (item) setViewItem({ type, item });
+      try {
+        const res = await fetch(`/api/users/${id}`);
+        if (res.ok) {
+          const data = await res.json();
+          setViewItem({ type, item: data });
+        } else {
+          const item = findItem(tlsList);
+          if (item) setViewItem({ type, item });
+        }
+      } catch (e) {
+        const item = findItem(tlsList);
+        if (item) setViewItem({ type, item });
+      }
     }
     if (type === "clientpm") {
-      const item = findItem(clientPMsList);
-      if (item) setViewItem({ type, item });
+      try {
+        const res = await fetch(`/api/users/${id}`);
+        if (res.ok) {
+          const data = await res.json();
+          setViewItem({ type, item: data });
+        } else {
+          const item = findItem(clientPMsList);
+          if (item) setViewItem({ type, item });
+        }
+      } catch (e) {
+        const item = findItem(clientPMsList);
+        if (item) setViewItem({ type, item });
+      }
     }
   };
 
@@ -481,28 +680,7 @@ export default function AdminConsole() {
               )}
 
               {(viewItem.type === "tl" || viewItem.type === "clientpm") && (
-                <>
-                  <p><span className="font-semibold">ID:</span> {viewItem.item?.id}</p>
-                  <p><span className="font-semibold">Name:</span> {viewItem.item?.name}</p>
-                  {viewItem.item?.email && (
-                    <p><span className="font-semibold">Email:</span> {viewItem.item.email}</p>
-                  )}
-                  {viewItem.item?.contactNo && (
-                    <p><span className="font-semibold">Contact:</span> {viewItem.item.contactNo}</p>
-                  )}
-                  {viewItem.item?.userType && (
-                    <p><span className="font-semibold">User Type:</span> {viewItem.item.userType}</p>
-                  )}
-                  {viewItem.item?.clientId && (
-                    <p><span className="font-semibold">Client ID:</span> {viewItem.item.clientId}</p>
-                  )}
-                  {viewItem.item?.createdAt && (
-                    <p><span className="font-semibold">Created:</span> {new Date(viewItem.item.createdAt).toLocaleString()}</p>
-                  )}
-                  <p className="text-xs text-red-600 mt-2">
-                    Password is securely stored and cannot be viewed. Use edit/reset flows to change it.
-                  </p>
-                </>
+                <ViewUserPassword viewItem={viewItem} userId={viewItem.item?.id} />
               )}
             </div>
           </div>
@@ -578,22 +756,49 @@ export default function AdminConsole() {
         initialData={editTL}
         isEdit={!!editTL}
         onAdded={async (data) => {
-          if (editTL && editTL.id) {
-            await fetch(`/api/users/${editTL.id}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...data, userType: "employee" }),
-            });
-          } else {
-            await fetch("/api/users", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...data, userType: "employee" }),
-            });
+          try {
+            let res: Response;
+            if (editTL && editTL.id) {
+              res = await fetch(`/api/users/${editTL.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...data, userType: "employee" }),
+              });
+            } else {
+              res = await fetch("/api/users", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...data, userType: "employee" }),
+              });
+            }
+
+            if (!res.ok) {
+              let msg = "Failed to save Team Lead";
+              try {
+                const body = await res.json();
+                if (body?.error) msg = body.error;
+              } catch {}
+              alert(msg);
+              return;
+            }
+
+            let created = null;
+            try {
+              created = await res.json();
+            } catch {}
+
+            setEditTL(null);
+            setOpenAddTL(false);
+            mutateTls();
+
+            // If the response included a plaintext password (on create or update),
+            // open the view modal so admin can copy it immediately.
+            if (created) {
+              setViewItem({ type: "tl", item: created });
+            }
+          } catch (err: any) {
+            alert(err?.message || "Failed to save Team Lead");
           }
-          setEditTL(null);
-          setOpenAddTL(false);
-          mutateTls();
         }}
       />
 

@@ -217,8 +217,26 @@ function PackagesPanel({
                     {pkg.status ? ` • ${pkg.status}` : ""}
                   </div>
                 </div>
-                <div className="text-xs text-gray-400">
-                  {pkg.tentativedate ?? ""}
+                <div className="flex items-center gap-3">
+                  <div className="text-xs text-gray-400">{pkg.tentativedate ?? ""}</div>
+                  <button
+                    type="button"
+                    className="text-sm px-2 py-1 rounded bg-red-600 text-white hover:bg-red-700"
+                    onClick={async () => {
+                      if (!confirm(`Delete package ${pkg.name || pkg.packagenumber || pkg.id}? This will fail if drawings are linked.`)) return;
+                      try {
+                        const r = await fetch(`/api/project-packages?id=${pkg.id}`, { method: 'DELETE' });
+                        const data = await r.json().catch(() => null);
+                        if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+                        await mutate();
+                        onChanged();
+                        alert('Package deleted');
+                      } catch (e) {
+                        alert('Delete failed: ' + (e?.message || e));
+                      }
+                    }}
+                    title="Delete package"
+                    />
                 </div>
               </div>
             ))}

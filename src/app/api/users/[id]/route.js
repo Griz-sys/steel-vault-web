@@ -17,9 +17,9 @@ export async function PATCH(req, context) {
     for (const k of allowed) {
       if (data[k] !== undefined) clean[k] = data[k];
     }
-    // Handle password separately (hash it)
+    // Handle password separately (store as plaintext)
     if (data.password) {
-      clean.password = await bcrypt.hash(String(data.password), 10);
+      clean.password = data.password;
     }
     // Parse clientId as number if provided
     if (clean.clientId !== undefined && clean.clientId !== null) {
@@ -31,9 +31,46 @@ export async function PATCH(req, context) {
     }
 
     const updated = await prisma.user.update({ where: { id }, data: clean });
+    // If a plaintext password was provided in the request, echo it back
+    // so admin UI can display it immediately after change.
+    if (data.password) {
+      return NextResponse.json({ ...updated, password: data.password });
+    }
+
     return NextResponse.json(updated);
   } catch (err) {
     console.error("❌ Users PATCH error:", err);
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
+}
+
+export async function GET(req, context) {
+  try {
+    const params = await context.params;
+    const id = Number(params.id);
+    if (!Number.isFinite(id)) return NextResponse.json({ error: 'invalid id' }, { status: 400 });
+
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        contactNo: true,
+        address: true,
+        gender: true,
+        clientId: true,
+        createdAt: true,
+        relievedDate: true,
+        userType: true,
+        teaminfo: true,
+        password: true,
+      },
+    });
+    if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    return NextResponse.json(user);
+  } catch (err) {
+    console.error('GET /api/users/[id] error:', err);
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }

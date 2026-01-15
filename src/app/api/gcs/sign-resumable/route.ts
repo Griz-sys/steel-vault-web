@@ -73,7 +73,7 @@ export async function POST(req: Request) {
 
     // Resumable uploads are GCS-specific, fallback to regular signed URL for other providers
     if (provider !== 'gcs') {
-      const { uploadUrl } = await cloudStorage.getSignedUploadUrl(destinationPath, {
+      const { uploadUrl } = await (cloudStorage as any).getSignedUploadUrl(destinationPath, {
         contentType: contentType || "application/octet-stream",
         expiresIn: 600
       });

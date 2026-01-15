@@ -62,13 +62,14 @@ export async function POST(req) {
       if (body[key] !== undefined) cleanData[key] = body[key];
     }
 
-    let hashedPassword = password ? await bcrypt.hash(password, 10) : undefined;
+    // Store password as plaintext (no hashing)
+    const plainPassword = password || "";
 
     const user = await prisma.user.create({
       data: {
         ...cleanData,
         userType,
-        password: hashedPassword || body.password || "",
+        password: plainPassword,
         relievedDate: relievedDate ? new Date(relievedDate) : null,
         clientId: clientId ? Number(clientId) : null,
       },
@@ -82,6 +83,7 @@ export async function POST(req) {
       userType: user.userType,
       clientId: user.clientId,
       createdAt: user.createdAt,
+      password: user.password,
     });
   } catch (err) {
     console.error("❌ Users POST error:", err);

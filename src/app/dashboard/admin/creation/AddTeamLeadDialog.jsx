@@ -30,7 +30,6 @@ export function AddTeamLeadDialog({
   const [password, setPassword] = useState("");
   const [showingCopied, setShowingCopied] = useState(false);
   const [teamMembers, setTeamMembers] = useState([{ id: Date.now(), name: "", role: "" }]);
-  const [notes, setNotes] = useState("");
 
   useEffect(() => {
     // prefill when editing
@@ -38,9 +37,10 @@ export function AddTeamLeadDialog({
       setName(initialData.name || "");
       setEmail(initialData.email || "");
       setExtension(initialData.extension || "");
-      setPassword(initialData.password || generatePassword());
-      setTeamMembers(initialData.teamMembers || [{ id: Date.now(), name: "", role: "" }]);
-      setNotes(initialData.notes || "");
+      // For edits, do not prefill a generated password. Allow admin to set a new password if desired.
+      setPassword(initialData.plainPassword || "");
+      // support both `teamMembers` (frontend) and `teaminfo` (backend stored JSON)
+      setTeamMembers(initialData.teamMembers || initialData.teaminfo || [{ id: Date.now(), name: "", role: "" }]);
     }
   }, [isEdit, initialData]);
 
@@ -51,7 +51,6 @@ export function AddTeamLeadDialog({
       setEmail("");
       setExtension("");
       setTeamMembers([{ id: Date.now(), name: "", role: "" }]);
-      setNotes("");
       setPassword(generatePassword());
     }
   }, [dialogOpen, isEdit]);
@@ -96,17 +95,18 @@ export function AddTeamLeadDialog({
     if (!name || !name.trim()) return;
     if (!email || !email.trim()) return;
 
-    // TODO: save team lead (placeholder)
-    // eslint-disable-next-line no-console
-    console.log("SUBMIT TL", { name, email, extension, password, teaminfo: teamMembers, notes });
     const payload = {
       name: name || "",
       email: email || "",
       contactNo: extension || "",
-      password: password || "",
       teaminfo: teamMembers,
-      notes: notes || "",
     };
+
+    // Only include password if provided (on create or edit)
+    if (password) {
+      payload.password = password;
+    }
+
     onAdded && typeof onAdded === "function" && onAdded(payload);
     setDialogOpen(false);
   };
@@ -159,9 +159,15 @@ export function AddTeamLeadDialog({
                   <input value={extension} onChange={(e) => setExtension(e.target.value)} className="w-full px-3 py-2 border rounded" />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-600 mb-1">Temporary Password</label>
+                  <label className="block text-xs text-gray-600 mb-1">{isEdit ? "Password" : "Temporary Password"}</label>
                   <div className="flex items-center gap-2">
-                    <input value={password} readOnly className="w-full px-3 py-2 border rounded bg-gray-50" />
+                    <input 
+                      value={password} 
+                      onChange={(e) => setPassword(e.target.value)} 
+                      readOnly={!isEdit}
+                      className={`w-full px-3 py-2 border rounded ${isEdit ? '' : 'bg-gray-50'}`}
+                      placeholder={isEdit ? "Enter new password (leave empty to keep current)" : ""}
+                    />
                     <button type="button" onClick={handleResetPassword} className="px-2 py-1 bg-gray-100 rounded text-sm">Reset</button>
                     <button type="button" onClick={handleCopyPassword} className="px-2 py-1 bg-gray-100 rounded text-sm">Copy</button>
                     {showingCopied && <span className="text-xs text-green-600">Copied</span>}
@@ -185,11 +191,6 @@ export function AddTeamLeadDialog({
                     </div>
                   ))}
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-xs text-gray-600 mb-1">Notes</label>
-                <textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full px-3 py-2 border rounded h-24" />
               </div>
 
               <div className="flex items-center justify-end gap-3">

@@ -97,9 +97,14 @@ const PersonalInformation = ({ readOnly = false }) => {
       const savedUser = await res.json();
       console.log("✅ User saved:", savedUser);
 
+      // Preserve and expose the plaintext password in the UI immediately after creation
+      // so admins can view it. We set it into the selectedUser store so creation -> view flow shows it.
+      const plain = formState.password || savedUser?.plainPassword || '';
+      setSelectedUser({ ...savedUser, password: plain });
+
       alert(selectedUser ? "updated successfully!" : "saved successfully!");
-      setFormState(initialFormState);
-      setSelectedUser(null);
+      // Keep the form showing the created/updated user (including password) for admin review
+      setFormState((prev) => ({ ...prev, password: plain, id: savedUser.id }));
     } catch (err) {
       console.error("❌ Error saving user:", err);
       alert("Error saving user: " + err.message);

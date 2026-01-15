@@ -100,7 +100,7 @@ export async function POST(req: Request) {
       .replace(/\/$/, "");
 
     const ct = contentType || "application/octet-stream";
-    const { uploadUrl } = await cloudStorage.getSignedUploadUrl(destinationPath, {
+    const { uploadUrl } = await (cloudStorage as any).getSignedUploadUrl(destinationPath, {
       contentType: ct,
       expiresIn: 600, // 10 minutes
     });

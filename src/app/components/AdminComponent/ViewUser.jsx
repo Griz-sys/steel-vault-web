@@ -53,8 +53,8 @@ const ViewUser = () => {
       />
 
       <TableComponent
-        headers={['Name', 'Email', 'User Type', 'Department', 'Designation', 'Employee Code']}
-        keys={['name', 'email', 'userType', 'department', 'designation', 'empId']}
+        headers={['Name', 'Email', 'User Type', 'Department', 'Designation', 'Employee Code', 'Password']}
+        keys={['name', 'email', 'userType', 'department', 'designation', 'empId', 'password']}
         data={filteredData}
         showActions={true}
         onEdit={handleEdit} 
