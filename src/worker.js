@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import "dotenv/config";
+import dotenv from "dotenv";
+dotenv.config({ path: ".env.prod" });
 import { prisma } from "./lib/prisma.js";
 import { handleParseExcel } from "./lib/jobs/parseExcelJob.js";
 import { handleValidateConflicts } from "./lib/jobs/validateConflictsJob.js";
