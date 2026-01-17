@@ -1,5 +1,3 @@
-import { prisma } from "../prisma.js";
-
 export function normalizeDrgNo(raw) {
   if (raw === undefined || raw === null) return raw;
   const s = String(raw).trim();
@@ -10,7 +8,10 @@ export function normalizeDrgNo(raw) {
 }
 
 class ProjectDrawingService {
-  constructor(prismaClient = prisma) {
+  constructor(prismaClient) {
+    if (!prismaClient) {
+      throw new Error("ProjectDrawingService requires a prisma client instance");
+    }
     this.prisma = prismaClient;
     this.logger = console;
   }
@@ -687,10 +688,12 @@ class ProjectDrawingService {
   }
 }
 
-export const projectDrawingService = new ProjectDrawingService();
-
-export async function batchUpsertDrawings(entries = []) {
-  return await projectDrawingService.batchUpsertDrawings(entries);
+export async function batchUpsertDrawings(entries = [], prismaClient) {
+  if (!prismaClient) {
+    throw new Error("batchUpsertDrawings requires a prisma client");
+  }
+  const service = new ProjectDrawingService(prismaClient);
+  return await service.batchUpsertDrawings(entries);
 }
 
 /**
