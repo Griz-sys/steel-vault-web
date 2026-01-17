@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import dotenv from "dotenv";
 dotenv.config({ path: ".env.prod" });
+console.log("[DEBUG] DATABASE_URL =", process.env.DATABASE_URL);
+
 import { prisma } from "./lib/prisma.js";
 import { handleParseExcel } from "./lib/jobs/parseExcelJob.js";
 import { handleValidateConflicts } from "./lib/jobs/validateConflictsJob.js";
