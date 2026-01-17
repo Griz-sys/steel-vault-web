@@ -81,11 +81,18 @@ export async function pollLoop() {
   }
 }
 
-import { fileURLToPath } from "url";
-
-const __filename = fileURLToPath(import.meta.url);
-if (process.argv[1] === __filename) {
+async function main() {
   console.log("[WORKER] starting worker poll loop...");
-  pollLoop();
+  try {
+    await pollLoop();
+  } catch (err) {
+    console.error("[WORKER] fatal error", err?.message || err);
+    process.exit(1);
+  }
 }
+
+main().catch((err) => {
+  console.error("[WORKER] unhandled error in main:", err);
+  process.exit(1);
+});
 
