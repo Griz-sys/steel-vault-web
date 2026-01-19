@@ -1,3 +1,5 @@
+version: "3.9"
+
 services:
   db:
     image: postgres:15-alpine
@@ -10,29 +12,23 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
       - ./backups:/backups
-    ports:
-      - "${DB_PORT:-5432}:5432"
     networks:
       - steelvault_network
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-steelvault_prod}",
-        ]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 30s
       timeout: 10s
-      retries: 3
+      retries: 5
       start_period: 30s
 
   web:
-    image: ${WEB_IMAGE:-ghcr.io/adimis-ai/steel-vault/web:latest}
+    image: ghcr.io/Griz-sys/steel-vault/web:latest
     container_name: steelvault_web
     restart: unless-stopped
-    ports:
-      - "${WEB_PORT:-3000}:3000"
     env_file:
       - .env.prod
+    ports:
+      - "3000:3000"
     volumes:
       - app_uploads:/app/uploads
     networks:
@@ -44,11 +40,12 @@ services:
       test: ["CMD-SHELL", "curl -f http://localhost:3000/api/health || exit 1"]
       interval: 30s
       timeout: 10s
-      retries: 3
+      retries: 5
       start_period: 60s
 
   worker:
-    image: ${WORKER_IMAGE:-ghcr.io/adimis-ai/steel-vault/worker:latest}
+    image: ghcr.io/Griz-sys/steel-vault/worker:latest
+    container_name: steelvault_worker
     restart: unless-stopped
     env_file:
       - .env.prod
@@ -59,57 +56,28 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    deploy:
-      replicas: ${WORKER_REPLICAS:-2}
-      resources:
-        limits:
-          memory: 512M
-        reservations:
-          memory: 256M
-
-  certbot:
-    image: certbot/certbot:latest
-    container_name: steelvault_certbot
-    volumes:
-      - ./nginx/ssl/certbot/conf:/etc/letsencrypt
-      - ./nginx/ssl/certbot/www:/var/www/certbot
-    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot --webroot-path=/var/www/certbot --quiet; sleep 12h & wait $${!}; done;'"
-    networks:
-      - steelvault_network
-    profiles:
-      - ssl
 
   nginx:
     image: nginx:alpine
     container_name: steelvault_nginx
     restart: unless-stopped
     ports:
-      - "${NGINX_HTTP_PORT:-80}:80"
-      - "${NGINX_HTTPS_PORT:-443}:443"
+      - "80:80"
+      - "443:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/ssl/certbot/conf:/etc/letsencrypt:ro
-      - ./nginx/ssl/certbot/www:/var/www/certbot:ro
-      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - ./nginx/ssl:/etc/nginx/ssl
       - nginx_logs:/var/log/nginx
     networks:
       - steelvault_network
     depends_on:
       - web
-    profiles:
-      - nginx
 
 networks:
   steelvault_network:
     driver: bridge
-    ipam:
-      config:
-        - subnet: 172.20.0.0/16
 
 volumes:
   db_data:
-    driver: local
   app_uploads:
-    driver: local
   nginx_logs:
-    driver: local
