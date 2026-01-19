@@ -22,7 +22,7 @@ services:
       start_period: 30s
 
   web:
-    image: ghcr.io/Griz-sys/steel-vault/web:latest
+    image: ghcr.io/griz-sys/steel-vault/web:latest
     container_name: steelvault_web
     restart: unless-stopped
     env_file:
@@ -44,7 +44,7 @@ services:
       start_period: 60s
 
   worker:
-    image: ghcr.io/Griz-sys/steel-vault/worker:latest
+    image: ghcr.io/griz-sys/steel-vault/worker:latest
     container_name: steelvault_worker
     restart: unless-stopped
     env_file:
