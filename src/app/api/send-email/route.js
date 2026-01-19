@@ -1,30 +1,43 @@
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
 import { NextResponse } from 'next/server';
-import nodemailer from 'nodemailer';
+import sgMail from '@sendgrid/mail';
 
 export async function POST(req) {
   try {
-    const body = await req.json().catch(() => ({}));
-    let { to, subject, text, html, clientName, projectName, submittalName, storagePath } = body || {};
+    const body = await req.json();
+    const {
+      to,
+      subject,
+      text,
+      html,
+      clientName,
+      projectName,
+      submittalName,
+      storagePath,
+    } = body || {};
 
-    // Determine absolute origin to embed a stable download link (redirects to a fresh signed URL)
-    const reqUrl = new URL(req.url);
-    const origin = `${reqUrl.protocol}//${reqUrl.host}`;
+    const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY;
+    const FROM_EMAIL = process.env.SMTP_FROM;
 
-    const SMTP_HOST = process.env.SMTP_HOST || 'smtp.gmail.com';
-    const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
-    const SMTP_SECURE = String(process.env.SMTP_SECURE || 'true').toLowerCase() === 'true';
-    const SMTP_USER = process.env.SMTP_USER;
-    const SMTP_PASS = process.env.SMTP_PASS;
-    const SMTP_FROM = process.env.SMTP_FROM || SMTP_USER;
-
-    if (!SMTP_USER || !SMTP_PASS) {
-      return NextResponse.json({ error: 'SMTP credentials not configured (SMTP_USER/SMTP_PASS)' }, { status: 500 });
+    if (!SENDGRID_API_KEY || !FROM_EMAIL) {
+      return NextResponse.json(
+        { error: 'SendGrid not configured (SENDGRID_API_KEY / SMTP_FROM missing)' },
+        { status: 500 }
+      );
     }
 
+    sgMail.setApiKey(SENDGRID_API_KEY);
+
+    const reqUrl = new URL(req.url);
+    const origin = `${reqUrl.protocol}//${reqUrl.host}`;
+    const downloadLink = storagePath
+      ? `${origin}/api/download-link?path=${encodeURIComponent(storagePath)}`
+      : '';
+
     // Normalize recipients
-    let recipients = Array.isArray(to)
+    const recipients = Array.isArray(to)
       ? to
       : String(to || '')
           .split(/[;,]/)
@@ -35,51 +48,40 @@ export async function POST(req) {
       return NextResponse.json({ error: 'No recipients provided' }, { status: 400 });
     }
 
-    // Fallback subject/body
-    const finalSubject = subject || `New submittal${projectName ? ` for ${projectName}` : ''}`;
-    const downloadLink = storagePath ? `${origin}/api/download-link?path=${encodeURIComponent(storagePath)}` : '';
-    const defaultText = `Dear recipient,
+    const finalSubject =
+      subject ||
+      `New submittal${projectName ? ` for ${projectName}` : ''}`;
 
-This is to notify you of a new submittal${submittalName ? `: ${submittalName}` : ''}${projectName ? ` for project: ${projectName}` : ''}${clientName ? ` (client: ${clientName})` : ''}.
-${downloadLink ? `
-Download: ${downloadLink}
-` : ''}
-This is an automated notification.`;
-    const finalText = text
-      ? `${text}${downloadLink ? `\n\nDownload: ${downloadLink}` : ''}`
-      : defaultText;
-    const defaultHtml = `<p>Dear recipient,</p>
-       <p>This is to notify you of a new submittal${submittalName ? `: <b>${submittalName}</b>` : ''}${projectName ? ` for project: <b>${projectName}</b>` : ''}${clientName ? ` (client: <b>${clientName}</b>)` : ''}.</p>
-       ${downloadLink ? `<p><a href="${downloadLink}" target="_blank" rel="noopener noreferrer">Download file</a></p>` : ''}
-       <p>This is an automated notification.</p>`;
-    const finalHtml = html
-      ? `${html}${downloadLink ? `<p><a href="${downloadLink}" target="_blank" rel="noopener noreferrer">Download file</a></p>` : ''}`
-      : defaultHtml;
+    const finalText =
+      text ||
+      `A new submittal has been issued.
+${submittalName ? `Submittal: ${submittalName}\n` : ''}
+${projectName ? `Project: ${projectName}\n` : ''}
+${clientName ? `Client: ${clientName}\n` : ''}
+${downloadLink ? `Download: ${downloadLink}` : ''}`;
 
-    const transporter = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: SMTP_PORT,
-      secure: SMTP_SECURE,
-      auth: {
-        user: SMTP_USER,
-        pass: SMTP_PASS,
-      },
-    });
+    const finalHtml =
+      html ||
+      `<p>A new submittal has been issued.</p>
+       ${submittalName ? `<p><b>Submittal:</b> ${submittalName}</p>` : ''}
+       ${projectName ? `<p><b>Project:</b> ${projectName}</p>` : ''}
+       ${clientName ? `<p><b>Client:</b> ${clientName}</p>` : ''}
+       ${downloadLink ? `<p><a href="${downloadLink}">Download file</a></p>` : ''}`;
 
-    const info = await transporter.sendMail({
-      from: SMTP_FROM,
+    await sgMail.send({
       to: recipients,
+      from: FROM_EMAIL,
       subject: finalSubject,
       text: finalText,
       html: finalHtml,
     });
 
-    const accepted = Array.isArray(info.accepted) ? info.accepted : [];
-    const rejected = Array.isArray(info.rejected) ? info.rejected : [];
-
-    return NextResponse.json({ sent: true, to: accepted.length, accepted, rejected });
-  } catch (e) {
-    console.error('send-email error', e?.message || e);
-    return NextResponse.json({ error: e?.message || 'Failed to send email' }, { status: 500 });
+    return NextResponse.json({ sent: true });
+  } catch (err) {
+    console.error('send-email error:', err);
+    return NextResponse.json(
+      { error: err?.message || 'Failed to send email' },
+      { status: 500 }
+    );
   }
 }
