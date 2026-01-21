@@ -26,7 +26,9 @@ export async function GET(req) {
       return NextResponse.json([], { status: 200 });
     }
 
-    const isAdmin = String(user.userType || '').toLowerCase() === 'admin';
+    const userType = String(user.userType || '').toLowerCase();
+    const isAdmin = userType === 'admin';
+    const isClient = userType.includes('client');
 
     let where = {};
     if (scope === 'tl') {
@@ -45,6 +47,14 @@ export async function GET(req) {
     } else {
       // Default behavior: admin sees all; non-admin by clientId
       where = isAdmin ? {} : { clientId: user.clientId ?? undefined };
+    }
+
+    // For client users, hide admin uploads from the document log
+    if (!isAdmin && isClient) {
+      where = {
+        ...where,
+        logType: { not: 'ADMIN_UPLOAD' },
+      };
     }
 
     const documentLogs = await prisma.documentLog.findMany({

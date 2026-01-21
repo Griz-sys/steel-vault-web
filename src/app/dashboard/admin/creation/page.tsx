@@ -21,9 +21,11 @@ function ViewUserPassword({ viewItem, userId }) {
   const currentPassword = viewItem?.item?.password;
 
   function generatePassword() {
-    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    const chars =
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let res = "";
-    for (let i = 0; i < 10; i++) res += chars[Math.floor(Math.random() * chars.length)];
+    for (let i = 0; i < 10; i++)
+      res += chars[Math.floor(Math.random() * chars.length)];
     return res;
   }
 
@@ -71,37 +73,58 @@ function ViewUserPassword({ viewItem, userId }) {
 
   return (
     <>
-      <p><span className="font-semibold">ID:</span> {viewItem.item?.id}</p>
-      <p><span className="font-semibold">Name:</span> {viewItem.item?.name}</p>
+      <p>
+        <span className="font-semibold">ID:</span> {viewItem.item?.id}
+      </p>
+      <p>
+        <span className="font-semibold">Name:</span> {viewItem.item?.name}
+      </p>
       {viewItem.item?.email && (
-        <p><span className="font-semibold">Email:</span> {viewItem.item.email}</p>
+        <p>
+          <span className="font-semibold">Email:</span> {viewItem.item.email}
+        </p>
       )}
       {viewItem.item?.contactNo && (
-        <p><span className="font-semibold">Contact:</span> {viewItem.item.contactNo}</p>
+        <p>
+          <span className="font-semibold">Contact:</span>{" "}
+          {viewItem.item.contactNo}
+        </p>
       )}
       {viewItem.item?.userType && (
-        <p><span className="font-semibold">User Type:</span> {viewItem.item.userType}</p>
+        <p>
+          <span className="font-semibold">User Type:</span>{" "}
+          {viewItem.item.userType}
+        </p>
       )}
       {viewItem.item?.clientId && (
-        <p><span className="font-semibold">Client ID:</span> {viewItem.item.clientId}</p>
+        <p>
+          <span className="font-semibold">Client ID:</span>{" "}
+          {viewItem.item.clientId}
+        </p>
       )}
       {viewItem.item?.createdAt && (
-        <p><span className="font-semibold">Created:</span> {new Date(viewItem.item.createdAt).toLocaleString()}</p>
+        <p>
+          <span className="font-semibold">Created:</span>{" "}
+          {new Date(viewItem.item.createdAt).toLocaleString()}
+        </p>
       )}
-      {Array.isArray(viewItem.item?.teaminfo) && viewItem.item.teaminfo.length > 0 && (
-        <div className="mt-2">
-          <div className="font-semibold">Team Members</div>
-          <ul className="list-disc pl-5 text-sm">
-            {viewItem.item.teaminfo.map((m, i) => (
-              <li key={i}>{(m.name || '') + (m.role ? ` — ${m.role}` : '')}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {Array.isArray(viewItem.item?.teaminfo) &&
+        viewItem.item.teaminfo.length > 0 && (
+          <div className="mt-2">
+            <div className="font-semibold">Team Members</div>
+            <ul className="list-disc pl-5 text-sm">
+              {viewItem.item.teaminfo.map((m, i) => (
+                <li key={i}>
+                  {(m.name || "") + (m.role ? ` — ${m.role}` : "")}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
       <div className="mt-3 p-3 border rounded bg-blue-50">
         <div className="font-semibold text-sm mb-2">Password</div>
-        
+
         {!showPasswordReset && currentPassword && (
           <div className="space-y-2">
             <div className="flex items-center gap-2">
@@ -319,8 +342,12 @@ export default function AdminConsole() {
     }
   };
 
-  const handleView = async (type: "client" | "project" | "tl" | "clientpm", id: string | number | bigint) => {
-    const findItem = (list: any[]) => list.find((x) => String(x.id) === String(id)) || null;
+  const handleView = async (
+    type: "client" | "project" | "tl" | "clientpm",
+    id: string | number | bigint
+  ) => {
+    const findItem = (list: any[]) =>
+      list.find((x) => String(x.id) === String(id)) || null;
     if (type === "client") {
       const item = findItem(clientsList);
       if (item) setViewItem({ type, item });
@@ -646,41 +673,78 @@ export default function AdminConsole() {
             <div className="space-y-1 text-sm text-gray-800 max-h-[60vh] overflow-auto">
               {viewItem.type === "client" && (
                 <>
-                  <p><span className="font-semibold">ID:</span> {viewItem.item?.id}</p>
-                  <p><span className="font-semibold">Name:</span> {viewItem.item?.name}</p>
+                  <p>
+                    <span className="font-semibold">ID:</span>{" "}
+                    {viewItem.item?.id}
+                  </p>
+                  <p>
+                    <span className="font-semibold">Name:</span>{" "}
+                    {viewItem.item?.name}
+                  </p>
                   {viewItem.item?.email && (
-                    <p><span className="font-semibold">Email:</span> {viewItem.item.email}</p>
+                    <p>
+                      <span className="font-semibold">Email:</span>{" "}
+                      {viewItem.item.email}
+                    </p>
                   )}
                   {viewItem.item?.contactNo && (
-                    <p><span className="font-semibold">Contact:</span> {viewItem.item.contactNo}</p>
+                    <p>
+                      <span className="font-semibold">Contact:</span>{" "}
+                      {viewItem.item.contactNo}
+                    </p>
                   )}
                 </>
               )}
 
               {viewItem.type === "project" && (
                 <>
-                  <p><span className="font-semibold">ID:</span> {viewItem.item?.id}</p>
-                  <p><span className="font-semibold">Name:</span> {viewItem.item?.name}</p>
+                  <p>
+                    <span className="font-semibold">ID:</span>{" "}
+                    {viewItem.item?.id}
+                  </p>
+                  <p>
+                    <span className="font-semibold">Name:</span>{" "}
+                    {viewItem.item?.name}
+                  </p>
                   {viewItem.item?.solProjectNo && (
-                    <p><span className="font-semibold">SOL Project No:</span> {viewItem.item.solProjectNo}</p>
+                    <p>
+                      <span className="font-semibold">SOL Project No:</span>{" "}
+                      {viewItem.item.solProjectNo}
+                    </p>
                   )}
                   {viewItem.item?.client && (
-                    <p><span className="font-semibold">Client:</span> {viewItem.item.client.name} (ID: {viewItem.item.client.id})</p>
+                    <p>
+                      <span className="font-semibold">Client:</span>{" "}
+                      {viewItem.item.client.name} (ID: {viewItem.item.client.id}
+                      )
+                    </p>
                   )}
                   {viewItem.item?.solTL && (
-                    <p><span className="font-semibold">Team Lead:</span> {viewItem.item.solTL.name}</p>
+                    <p>
+                      <span className="font-semibold">Team Lead:</span>{" "}
+                      {viewItem.item.solTL.name}
+                    </p>
                   )}
                   {viewItem.item?.clientPM && (
-                    <p><span className="font-semibold">Client PM:</span> {viewItem.item.clientPM.name}</p>
+                    <p>
+                      <span className="font-semibold">Client PM:</span>{" "}
+                      {viewItem.item.clientPM.name}
+                    </p>
                   )}
                   {viewItem.item?.status && (
-                    <p><span className="font-semibold">Status:</span> {viewItem.item.status}</p>
+                    <p>
+                      <span className="font-semibold">Status:</span>{" "}
+                      {viewItem.item.status}
+                    </p>
                   )}
                 </>
               )}
 
               {(viewItem.type === "tl" || viewItem.type === "clientpm") && (
-                <ViewUserPassword viewItem={viewItem} userId={viewItem.item?.id} />
+                <ViewUserPassword
+                  viewItem={viewItem}
+                  userId={viewItem.item?.id}
+                />
               )}
             </div>
           </div>
@@ -699,22 +763,46 @@ export default function AdminConsole() {
         initialData={editProject}
         hideTrigger={true}
         onProjectAdded={async (p) => {
-          if (editProject && editProject.id) {
-            await fetch(`/api/projects/${editProject.id}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(p),
-            });
-          } else {
-            await fetch("/api/projects", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(p),
-            });
+          try {
+            let res: Response;
+
+            if (editProject && editProject.id) {
+              res = await fetch(`/api/projects/${editProject.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(p),
+              });
+            } else {
+              res = await fetch("/api/projects", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(p),
+              });
+            }
+
+            if (!res.ok) {
+              let msg = "Failed to save project";
+              try {
+                const data = await res.json();
+                if (data?.error) msg = String(data.error);
+              } catch {}
+
+              if (res.status === 409 && msg.includes("SOL Project No")) {
+                // Backend enforces unique solProjectNo; surface a clear popup in the UI.
+                alert("SOL Project No should be unique");
+                return;
+              }
+
+              alert(msg);
+              return;
+            }
+
+            setEditProject(null);
+            setOpenAdd(false);
+            mutateProjects();
+          } catch (err) {
+            alert("Failed to save project");
           }
-          setEditProject(null);
-          setOpenAdd(false);
-          mutateProjects();
         }}
       />
 

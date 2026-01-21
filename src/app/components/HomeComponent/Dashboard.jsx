@@ -72,7 +72,7 @@ export default function Dashboard() {
 
 
   const headers = [
-    "Project No",
+    "SOL Project No",
     "Project Name",
     "Client",
     "Weightage (t)",
@@ -81,7 +81,7 @@ export default function Dashboard() {
   ];
 
   const keys = [
-    "projectNo",
+    "solProjectNo",
     "name",
     "clientName",
     "weightTonnage",
@@ -103,7 +103,7 @@ export default function Dashboard() {
     <div className="p-6">
       <SearchFilter
         data={projects}
-        searchFields={["projectNo", "name", "clientName", "weightTonnage"]}
+        searchFields={["solProjectNo", "name", "clientName", "weightTonnage"]}
         onFilteredDataChange={setFilteredData}
       />
       <div className="p-4 bg-white mt-6">

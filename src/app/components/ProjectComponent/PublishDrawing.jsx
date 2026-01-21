@@ -165,20 +165,35 @@ const getLeadingToken = (name) => {
   return base.slice(start, end).trim();
 };
 
-// Attach-conflict rule: use the LAST ALPHABET in the filename as the revision
+// Attach-conflict rule: prefer a trailing "-R<number>" / "_R<number>" style suffix, otherwise
+// fall back to the last alphabetic character in the filename as the revision.
+// Examples:
+//   701FR7-R0.pdf  -> "0"
+//   701FR7-R1.pdf  -> "1"
+//   701FR7-A.pdf   -> "A"
 const extractRevisionFromFileName = (fileName) => {
   if (!fileName) return null;
-  const base = fileName.replace(/\.pdf$/i, "");
-  // Scan from end to find the last alphabet character
+  const base = fileName.replace(/\.[^.]+$/i, "");
+
+  // First, handle common shop-drawing pattern: "-R0", "-R1", etc. at the end
+  const rNumericMatch = base.match(/[-_]R(\d+)\s*$/i);
+  if (rNumericMatch) {
+    // Use just the numeric portion so it matches Excel rev values like "0", "1", ...
+    return rNumericMatch[1];
+  }
+
+  // Fallback: scan from end to find the last alphabetic character
   for (let i = base.length - 1; i >= 0; i--) {
     const ch = base[i];
-    if ((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z"))
-      return ch.toUpperCase(); // single last alphabet
+    if ((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z")) {
+      return ch.toUpperCase();
+    }
   }
-  return null; // no digit found
+
+  return null; // no revision found
 };
 
-// Compare Excel rev (cell) to the last alphabet from filename; only this rule affects attach conflict
+// Compare Excel rev (cell) to the extracted revision from filename; only this rule affects attach conflict
 const checkRevisionMatch = (drawingRev, fileName) => {
   const revCellRaw = (drawingRev ?? "").toString().trim();
   const revCell = revCellRaw === "-" ? "" : revCellRaw;
@@ -508,6 +523,10 @@ const PublishDrawing = () => {
           if (prevDb && /^[A-Za-z]$/.test(String(prevDb))) {
             // DB prev exists and is a letter: require immediate next
             const prevU = String(prevDb).trim().toUpperCase();
+            // Guard: if same revision, treat as "no change" and skip
+            if (revU === prevU) {
+              return; // no progression
+            }
             if (revU.charCodeAt(0) !== prevU.charCodeAt(0) + 1) {
               conflicts.set(
                 id,
@@ -529,6 +548,10 @@ const PublishDrawing = () => {
           if (prevDb && /^\d+$/.test(String(prevDb))) {
             const prevNum = Number(prevDb);
             const curNum = Number(revRaw);
+            // Guard: identical numeric revisions mean no change, not an error
+            if (curNum === prevNum) {
+              return; // no progression
+            }
             if (curNum !== prevNum + 1) {
               conflicts.set(
                 id,
@@ -537,9 +560,9 @@ const PublishDrawing = () => {
             }
             return; // handled via DB
           }
-          // No DB prev: allow 1 as starting point; otherwise ensure immediate previous number exists in batch
+          // No DB prev: allow 0 or 1 as starting point; otherwise ensure immediate previous number exists in batch
           const curNum = Number(revRaw);
-          if (curNum === 1) return;
+          if (curNum === 0 || curNum === 1) return;
           if (!numberSet.has(String(curNum - 1))) {
             conflicts.set(
               id,
@@ -557,15 +580,41 @@ const PublishDrawing = () => {
     const isValidStep = (prev, next) => {
       const p = (prev ?? "").toString().trim();
       const n = (next ?? "").toString().trim();
-      if (!p && !n) return true; // nothing provided
+
+      // No information provided
+      if (!p && !n) return true;
+
+      // Starting a new sequence with a first revision
       if (!p && n)
-        return n.toUpperCase() === "A" || (isNumber(n) && Number(n) === 1);
-      if (!n) return true; // don't flag empty new rev as conflict here
+        return (
+          n.toUpperCase() === "A" ||
+          (isNumber(n) && (Number(n) === 0 || Number(n) === 1))
+        );
+
+      // No new revision supplied – don't treat as conflict here
+      if (p && !n) return true;
+
+      // Critical constraint: identical from/to means "no change", never an error
+      if (p && n && p === n) {
+        if (process.env.NODE_ENV !== "production") {
+          // In development, surface this loudly so upstream data can be fixed
+          // eslint-disable-next-line no-console
+          console.warn(
+            "Revision progression received identical from/to; treating as no-change:",
+            { prev: p, next: n }
+          );
+        }
+        return true;
+      }
+
+      // Normal progression rules
       if (isLetter(p) && isLetter(n))
         return (
           n.toUpperCase().charCodeAt(0) === p.toUpperCase().charCodeAt(0) + 1
         );
       if (isNumber(p) && isNumber(n)) return Number(n) === Number(p) + 1;
+
+      // If formats differ, don't flag as conflict here
       return true;
     };
     safeArr(drawings).forEach((row) => {
@@ -1499,12 +1548,19 @@ const PublishDrawing = () => {
      - Excel -> Drawing/Excel/<EXT>/
   */
   const handleDownloadAllFiles = useCallback(async () => {
-    // Guard: require at least one drawing PDF to be attached
-    const hasAnyPdf = safeArr(drawings).some(
+    // Guard: require at least one drawing PDF, attachment, model, or Excel file
+    const hasAnyPdfDrawing = safeArr(drawings).some(
       (d) => Array.isArray(d.attachedPdfs) && d.attachedPdfs.length > 0
     );
-    if (!hasAnyPdf) {
-      alert("Please attach at least one PDF drawing before downloading.");
+    const hasAnyAttachmentOrModel =
+      safeArr(extras).length > 0 || safeArr(models).length > 0;
+    const hasAnyExcel =
+      Array.isArray(uploadedExcelFiles) && uploadedExcelFiles.length > 0;
+
+    if (!hasAnyPdfDrawing && !hasAnyAttachmentOrModel && !hasAnyExcel) {
+      alert(
+        "Please attach at least one drawing, attachment, model, or Excel file before downloading."
+      );
       return;
     }
     const zip = new JSZip();
@@ -2432,15 +2488,32 @@ const PublishDrawing = () => {
         )}
       </div>
 
+      {/* Determine if there is anything to download (drawings, attachments, models, or Excel) */}
+      {/** This mirrors the guard in handleDownloadAllFiles so that the button is enabled
+          whenever the ZIP will contain at least one file, including attachments-only cases. */}
+      {(() => {
+        return null;
+      })()}
+
       {/* Bottom Left Buttons */}
       <div className="mt-4 flex justify-start">
         <button
           onClick={handleDownloadAllFiles}
           className="bg-teal-800 text-white px-4 py-2 rounded text-sm mr-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          disabled={attachmentStats.attached === 0}
+          disabled={
+            attachmentStats.attached === 0 &&
+            safeArr(extras).length === 0 &&
+            safeArr(models).length === 0 &&
+            (!Array.isArray(uploadedExcelFiles) ||
+              uploadedExcelFiles.length === 0)
+          }
           title={
-            attachmentStats.attached === 0
-              ? "Attach at least one PDF drawing first"
+            attachmentStats.attached === 0 &&
+            safeArr(extras).length === 0 &&
+            safeArr(models).length === 0 &&
+            (!Array.isArray(uploadedExcelFiles) ||
+              uploadedExcelFiles.length === 0)
+              ? "Attach at least one drawing, attachment, model, or Excel file first"
               : undefined
           }
         >

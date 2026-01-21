@@ -71,7 +71,6 @@ export function AddProjectDialog({
     totalSheetQty: "",
     weightTonnage: "",
     projectComplexity: "",
-    solJobNo: "",
     projectType: "",
     projectSubType: "",
   });
@@ -99,7 +98,6 @@ export function AddProjectDialog({
     totalSheetQty: "",
     weightTonnage: "",
     projectComplexity: "",
-    solJobNo: "",
     projectType: "",
     projectSubType: "",
   };
@@ -125,7 +123,6 @@ export function AddProjectDialog({
         totalSheetQty: initialData.totalSheetQty ?? "",
         weightTonnage: initialData.weightTonnage ?? "",
         projectComplexity: initialData.projectComplexity ?? "",
-        solJobNo: initialData.solJobNo ?? "",
         projectType: initialData.projectType ?? "",
         projectSubType: initialData.projectSubType ?? "",
         startDate: initialData.startDate ? formatDate(initialData.startDate) : "",
@@ -454,10 +451,6 @@ export function AddProjectDialog({
                     onChange={(e) => handleDateChange("estimationDate", e.target.value ? new Date(e.target.value) : null)}
                     className="w-full px-3 py-2 border rounded"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs text-gray-600 mb-1">SOL Job No</label>
-                  <input name="solJobNo" value={safe('solJobNo')} onChange={handleChange} className="w-full px-3 py-2 border rounded" />
                 </div>
               </div>
 

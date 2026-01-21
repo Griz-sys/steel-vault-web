@@ -43,6 +43,7 @@ const TransmittalForm = () => {
   // Refs for header info
   const jobNoRef = useRef();
   const coordinatorRef = useRef();
+  // This ref now holds SOL Project No
   const solJobNoRef = useRef();
   const fabricatorNameRef = useRef();
   const teamLeaderRef = useRef();
@@ -53,7 +54,7 @@ const TransmittalForm = () => {
     // --- Get header info values from refs ---
     const fabricatorJobNo = jobNoRef.current?.value || '';
     const fabricatorCoordinator = coordinatorRef.current?.value || '';
-    const solJobNo = solJobNoRef.current?.value || '';
+    const solProjectNo = solJobNoRef.current?.value || '';
     const fabricatorName = fabricatorNameRef.current?.value || '';
     const solTeamLeader = teamLeaderRef.current?.value || '';
     const zipName = zipNameRef.current?.value || ''; // GET ZIP NAME HERE
@@ -118,7 +119,7 @@ const TransmittalForm = () => {
     doc.text(`FABRICATOR JOB NO: ${fabricatorJobNo}`, 350, y + 30);
     doc.text(`ISSUED BY: ${solTeamLeader}`, 350, y + 45);
     doc.text(`SEQUENCE NO:`, 350, y + 60); // Hardcoded, can be made dynamic
-    doc.text(`SOL JOB NO: ${solJobNo}`, 350, y + 75);
+    doc.text(`SOL PROJECT NO: ${solProjectNo}`, 350, y + 75);
 
     // --- "WE ARE SENDING YOU" Checklist Block ---
     y += 100;
@@ -247,7 +248,7 @@ const TransmittalForm = () => {
           <input ref={coordinatorRef} className="border w-full px-2 py-1 rounded font-semibold" />
         </div>
         <div>
-          <label>SOL JOB NO:</label>
+          <label>SOL PROJECT NO:</label>
           <input ref={solJobNoRef} className="border w-full px-2 py-1 rounded" />
         </div>
         <div>

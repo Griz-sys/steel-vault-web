@@ -34,8 +34,9 @@ export async function PATCH(req, context) {
     const id = BigInt(params.id);
     const data = await req.json();
     // Allow only known updatable fields
+    // NOTE: solProjectNo is now explicitly allowed so SOL Project No can be edited
     const allowed = [
-      'name','description','clientId','solTLId','clientPm','estimationDate','startDate','endDate','expectedCompletion','totalProjectHours','actualProjectHours','totalSheetQty','weightTonnage','projectComplexity','solJobNo','projectType','projectSubType','branch','priority','status','progress','totalDays','projectDataFolder','estimationRows'
+      'name','description','clientId','solTLId','clientPm','estimationDate','startDate','endDate','expectedCompletion','totalProjectHours','actualProjectHours','totalSheetQty','weightTonnage','projectComplexity','solJobNo','solProjectNo','projectType','projectSubType','branch','priority','status','progress','totalDays','projectDataFolder','estimationRows'
     ];
     const clean = {};
     for (const k of allowed) {
@@ -46,7 +47,7 @@ export async function PATCH(req, context) {
     if (clean.solTLId !== undefined) clean.solTLId = clean.solTLId === '' || clean.solTLId === null ? null : Number(clean.solTLId);
     if (clean.clientPm !== undefined) clean.clientPm = clean.clientPm === '' || clean.clientPm === null ? null : Number(clean.clientPm);
 
-    // Parse dates: convert non-empty values to Date, empty -> null, invalid -> 400
+    // Parse dates: convert non-empty values to Date, empty -> remove key, invalid -> 400
     for (const dkey of ['estimationDate','startDate','endDate','expectedCompletion']) {
       if (clean[dkey] === '' || clean[dkey] === null || clean[dkey] === undefined) {
         // remove key so Prisma doesn't attempt to write invalid type
@@ -74,6 +75,35 @@ export async function PATCH(req, context) {
       const td = Number(clean.totalDays);
       if (Number.isNaN(td)) return NextResponse.json({ error: 'Invalid numeric value for totalDays' }, { status: 400 });
       clean.totalDays = td;
+    }
+
+    // Normalize and enforce unique solProjectNo on update (if provided)
+    if (Object.prototype.hasOwnProperty.call(clean, 'solProjectNo')) {
+      const raw = clean.solProjectNo;
+      if (raw === '' || raw === null || raw === undefined) {
+        // Do not allow clearing to empty string; just drop the update
+        delete clean.solProjectNo;
+      } else {
+        const solProjectNo = String(raw).trim();
+        if (!solProjectNo) {
+          delete clean.solProjectNo;
+        } else {
+          // Check for conflicts with other projects before hitting the unique constraint
+          const existing = await prisma.project.findFirst({
+            where: {
+              solProjectNo,
+              NOT: { id },
+            },
+          });
+          if (existing) {
+            return NextResponse.json(
+              { error: 'SOL Project No already exists' },
+              { status: 409 }
+            );
+          }
+          clean.solProjectNo = solProjectNo;
+        }
+      }
     }
 
     const updated = await prisma.project.update({ where: { id }, data: clean });

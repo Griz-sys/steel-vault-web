@@ -15,9 +15,24 @@ export default function DocumentLogPage() {
       try {
         const res = await fetch("/api/document-logs");
         const data = await res.json();
-        // Filter logs for this project id
+        // Filter logs for this project id and keep only main transmittal entries
         const filteredLogs = (Array.isArray(data) ? data : [])
           .filter((log) => String(log.projectId) === String(id))
+          .filter((log) => {
+            const logType = String(log.logType || '').toUpperCase();
+            const pathLower = String(log.storagePath || '').toLowerCase();
+            const nameLower = String(log.fileName || '').toLowerCase();
+
+            // Exclude excel and .log files and purely operational logs
+            const isExcelOrLogExt = /\.(xlsx?|log)$/.test(pathLower) || /\.(xlsx?|log)$/.test(nameLower);
+            const isOperationalLogType = logType === 'EXCEL_PARSE' || logType === 'DRAWING_PUBLISH';
+            if (isExcelOrLogExt || isOperationalLogType) return false;
+
+            // Only keep main transmittal files (transmittal logs/ZIPs)
+            const isTransmittalType = logType === 'TRANSMITTAL' || logType === 'TRANSMITTAL_ZIP';
+            const isTransmittalPath = pathLower.includes('/transmittals/');
+            return isTransmittalType || isTransmittalPath;
+          })
           .map((log) => {
             let submittal = log.submittal ?? log.submittalName;
             // Infer submittal from storage path if not set
@@ -72,8 +87,6 @@ export default function DocumentLogPage() {
     "Submittal/Folder",
     "Issue Date",
     "Uploaded At",
-    "Size (KB)",
-    "Download"
   ];
   const keys = [
     "fileName",
@@ -133,40 +146,7 @@ export default function DocumentLogPage() {
   return (
     <div className="p-6">
       <h2 className="text-xl font-bold mb-4">Document Log for Project {id}</h2>
-      
-      {/* Folder/Submittal Summary */}
-      {filtered.length > 0 && (
-        <div className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
-          <h3 className="text-lg font-semibold mb-3 text-gray-700">Folders Summary</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {(() => {
-              const folderGroups = filtered.reduce((acc, log) => {
-                const folder = log.submittal || 'Uncategorized';
-                if (!acc[folder]) acc[folder] = [];
-                acc[folder].push(log);
-                return acc;
-              }, {});
-              
-              return Object.entries(folderGroups)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([folder, files]) => (
-                  <div key={folder} className="p-3 bg-white rounded border border-gray-300 shadow-sm hover:shadow-md transition-shadow">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-blue-700">{folder}</div>
-                        <div className="text-sm text-gray-600">{files.length} file{files.length !== 1 ? 's' : ''}</div>
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {Math.round(files.reduce((sum, f) => sum + (f.size || 0), 0) / 1024)} KB
-                      </div>
-                    </div>
-                  </div>
-                ));
-            })()}
-          </div>
-        </div>
-      )}
-      
+
       <TableComponent
         headers={headers}
         keys={keys}
@@ -175,12 +155,15 @@ export default function DocumentLogPage() {
           {
             header: 'Size (KB)',
             render: (row) => {
-              const sizeKB = Math.round((row.size || 0) / 1024);
-              return `${sizeKB.toLocaleString()} KB`;
+              if (row.size === null || row.size === undefined) return '-';
+              const num = Number(row.size);
+              if (!Number.isFinite(num) || num <= 0) return '-';
+              const kb = num / 1024;
+              return kb.toLocaleString(undefined, { maximumFractionDigits: 1 });
             },
           },
           {
-            header: '',
+            header: 'Download',
             render: (row) => {
               // Check if this is a downloadable file or just an operational log
               const isDownloadable = row.storagePath && 

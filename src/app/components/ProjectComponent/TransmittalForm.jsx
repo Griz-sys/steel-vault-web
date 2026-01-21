@@ -24,6 +24,7 @@ const TransmittalForm = () => {
     projectNo,
     selectedClientId,
     selectedProjectId,
+    selectedPackage,
     selectedPackageId,
     selectedPackageName,
     transmittalName,
@@ -53,8 +54,18 @@ const TransmittalForm = () => {
   // Email fields - Auto-filled TO (TL + Client PM), optional CC
   const [autoToEmails, setAutoToEmails] = useState(""); // Auto-fetched TL and Client PM emails
   const [ccEmails, setCcEmails] = useState(""); // Additional CC recipients
+  const [useCustomSubject, setUseCustomSubject] = useState(false);
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
+  const [solTlEmail, setSolTlEmail] = useState("");
+
+  // Fixed layout grid for jsPDF Letter of Transmittal (A4 portrait)
+  const LEFT_X = 40;
+  const LABEL_X = 40;
+  const VALUE_X = 130;
+  const RIGHT_LABEL_X = 330;
+  const RIGHT_VALUE_X = 470;
+  const LINE_GAP = 14;
 
   // Date logic from HybridPublishDrawings
   const today = new Date().toISOString().slice(0, 10);
@@ -139,13 +150,13 @@ const TransmittalForm = () => {
           match.coordinator ||
           match.fabricatorCoordinator ||
           match.client?.coordinator ||
-          match.client?.contactPerson ||
+          match?.client?.contactPerson ||
           "";
         setIfEmpty(coordinatorRef, pmName);
-        // 3) SOL JOB NO -> use solJobNo (distinct from projectNo)
+        // 3) SOL PROJECT NO -> use solProjectNo
         setIfEmpty(
           solJobNoRef,
-          match.solJobNo || match.solJob || ""
+          match.solProjectNo || ""
         );
         // 4) FABRICATOR NAME -> Prefer Client.name; fallback to embedded project.client
         setIfEmpty(
@@ -239,6 +250,9 @@ const TransmittalForm = () => {
           emails.push(project.clientPM.email);
         }
 
+        // Persist TL email separately for PDF header (dynamic, never hardcoded)
+        setSolTlEmail(project.solTL?.email || "");
+
         if (emails.length > 0) {
           setAutoToEmails(emails.join("; "));
         }
@@ -280,6 +294,26 @@ const TransmittalForm = () => {
       category: typeof d.category === 'string' ? d.category.trim() : (d.category || ""), // For ZIP folder - properly trim Excel category
     };
   });
+
+  // Helper: classify a revision into transmittal categories
+  //  - "0"        -> NEW ITEM FOR FAB (numeric new for fabrication)
+  //  - "A"        -> NEW ITEM FOR APPROVAL (letter new for approval)
+  //  - "1", "2", "3", ... -> REVISED ITEM FOR FAB (numeric revised for fabrication)
+  //  - "B", "C", "D", ... -> REVISED ITEM FOR APPROVAL (letter revised for approval)
+  const classifyRevisionForTransmittal = (revRaw) => {
+    const rev = String(revRaw ?? "").trim().toUpperCase();
+    if (!rev) return null;
+
+    // New items
+    if (rev === "0") return "newFab"; // New item for FAB
+    if (rev === "A") return "newApproval"; // New item for approval
+
+    // Revised items
+    if (/^\d+$/.test(rev)) return "revFab"; // 1,2,3,... revised for FAB
+    if (/^[B-Z]$/.test(rev)) return "revApproval"; // B,C,D,... revised for approval
+
+    return null;
+  };
 
   // Build a flat list of files (Uploaded + Extra) for ZIP routing
   const buildSubmissionFiles = () => {
@@ -361,6 +395,7 @@ const TransmittalForm = () => {
   // Refs for header info
   const jobNoRef = useRef();
   const coordinatorRef = useRef();
+  // This ref now holds SOL Project No
   const solJobNoRef = useRef();
   const fabricatorNameRef = useRef();
   const teamLeaderRef = useRef();
@@ -980,13 +1015,20 @@ const TransmittalForm = () => {
     }
 
     // 3) Logs at ZIP root (do not rely on hard-coded folders)
-    zip.file(`${safeBase}_Transmittal.pdf`, pdfBlob);
+    // Only include each log if its corresponding checkbox is selected
+    if (transmittalName) {
+      zip.file(`${safeBase}_Transmittal.pdf`, pdfBlob);
+    }
 
-    const submittalBlob = await createSubmittalLogBlob(projectIdNum, pkgIdResolved);
-    zip.file(`${safeBase}_Submittal_Log.xlsx`, submittalBlob);
+    if (submittalName) {
+      const submittalBlob = await createSubmittalLogBlob(projectIdNum, pkgIdResolved);
+      zip.file(`${safeBase}_Submittal_Log.xlsx`, submittalBlob);
+    }
 
-    const completeBlob = await createCompleteLogBlob(projectIdNum, pkgIdResolved);
-    zip.file(`${safeBase}_Complete_Log.xlsx`, completeBlob);
+    if (completeLogEnabled) {
+      const completeBlob = await createCompleteLogBlob(projectIdNum, pkgIdResolved);
+      zip.file(`${safeBase}_Complete_Log.xlsx`, completeBlob);
+    }
 
     return await zip.generateAsync({ type: "blob" });
   };
@@ -995,65 +1037,199 @@ const TransmittalForm = () => {
     // --- Get header info values from refs ---
     const fabricatorJobNo = jobNoRef.current?.value || "";
     const fabricatorCoordinator = coordinatorRef.current?.value || "";
-    const solJobNo = solJobNoRef.current?.value || "";
+    const solProjectNo = solJobNoRef.current?.value || "";
     const fabricatorName = fabricatorNameRef.current?.value || "";
     const solTeamLeader = teamLeaderRef.current?.value || "";
     const zipName = zipNameRef.current?.value || "";
 
-    // --- Calculate COUNT of drawings for "WE ARE SENDING YOU" section ---
+    // --- Calculate revision-based COUNTS for "WE ARE SENDING YOU" section ---
     let newItemForApprovalQty = 0;
     let newItemForFabFieldQty = 0;
-    let deletedItemQty = 0;
     let revisedItemForApprovalQty = 0;
     let revisedItemForFabFieldQty = 0;
 
-    tableDrawings.forEach((d) => {
-      const hasDateSentForApproval =
-        d.dateSentForApproval && d.dateSentForApproval.trim() !== "";
-      const hasDateSentForFab =
-        d.dateSentForFab && d.dateSentForFab.trim() !== "";
-
-      if (d.void) {
-        deletedItemQty++;
-      } else if (hasDateSentForApproval) {
-        newItemForApprovalQty++;
-      } else if (hasDateSentForFab) {
-        newItemForFabFieldQty++;
-      }
+    (tableDrawings || []).forEach((d) => {
+      if (d.void) return; // do not count deleted items in transmittal categories
+      const cls = classifyRevisionForTransmittal(d.rev);
+      if (cls === "newApproval") newItemForApprovalQty += 1;
+      else if (cls === "newFab") newItemForFabFieldQty += 1;
+      else if (cls === "revApproval") revisedItemForApprovalQty += 1;
+      else if (cls === "revFab") revisedItemForFabFieldQty += 1;
     });
 
-    const totalQty = tableDrawings.length;
+    const totalQty =
+      newItemForApprovalQty +
+      newItemForFabFieldQty +
+      revisedItemForApprovalQty +
+      revisedItemForFabFieldQty;
 
-    // --- PDF EXPORT (unchanged) ---
+    // --- PDF EXPORT: Letter of Transmittal (fixed grid layout) ---
     const doc = new jsPDF("p", "pt", "a4");
-    let y = 40;
 
-    doc.setFontSize(14);
-    doc.text("STRUCTURES ONLINE", 40, y);
-    doc.setFontSize(10);
-    doc.text("C 56A/27, Sec-62, Noida-201307", 40, y + 15);
-    doc.text("Tel:+911202403056, www.structuresonline.net", 40, y + 30);
-    doc.text("E:mail: mahesh_teli@sol-mail.net", 40, y + 45);
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const marginTop = 40;
 
-    doc.setFontSize(16);
-    doc.text("LETTER OF TRANSMITTAL", 350, y + 10);
-
-    // Minimal header content for PDF (reuse small subset)
-    y += 80;
     const todayDate = new Date();
-    const formattedDate = `${String(todayDate.getMonth() + 1).padStart(
-      2,
-      "0"
-    )}-${String(todayDate.getDate()).padStart(
-      2,
-      "0"
-    )}-${todayDate.getFullYear()}`;
-    doc.setFontSize(10);
-    doc.setFont("helvetica", "normal");
-    doc.text(`PROJECT NAME: ${projectName}`, 40, y + 30);
-    doc.text(`DATE: ${formattedDate}`, 350, y);
+    const formattedDate = `${String(todayDate.getDate()).padStart(2, "0")}-${String(
+      todayDate.getMonth() + 1
+    ).padStart(2, "0")}-${todayDate.getFullYear()}`;
 
-    // Table generation (same grouping logic)
+    // Safely derive header values from refs/store
+    const fabricatorJobNoSafe = fabricatorJobNo || String(projectNo || "");
+    const fabricatorNameSafe = fabricatorName || "";
+    const clientCompany = fabricatorNameSafe;
+    const clientAttn = fabricatorCoordinator || "";
+    const solName = teamLeaderRef.current?.value || "";
+    const solEmail = solTlEmail || "";
+    const transmittalNoSafe = transmittalName || zipName || "";
+    const sequenceNoSafe =
+      selectedPackageName ||
+      (selectedPackageId != null ? String(selectedPackageId) : "");
+
+    // ===== HEADER (locked positions) =====
+    let y = marginTop;
+
+    // Top-left stacked
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(14);
+    doc.text("STRUCTURES ONLINE", LEFT_X, y);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    y += LINE_GAP + 1;
+    doc.text("C 56A/27, Sec-62, Noida-201307", LEFT_X, y);
+    y += LINE_GAP;
+    doc.text("Tel:+911202403056 | www.structuresonline.net", LEFT_X, y);
+    y += LINE_GAP;
+    // E-mail label and value aligned to VALUE_X
+    doc.text("E-mail:", LABEL_X, y);
+    doc.text(solEmail || "", VALUE_X, y);
+
+    const headerBottomY = y;
+
+    // Top-right title
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(18);
+    const titleY = marginTop + 10;
+    doc.text("LETTER OF TRANSMITTAL", 555, titleY, { align: "right" });
+
+    // ===== PROJECT INFO BLOCK (form-style) =====
+    const projectTopY = headerBottomY + 30;
+    doc.setFontSize(11);
+
+    // Left column
+    let yLeft = projectTopY;
+    doc.setFont("helvetica", "bold");
+    doc.text("TO:", LABEL_X, yLeft);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(clientCompany || "", VALUE_X, yLeft);
+
+    yLeft += LINE_GAP;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("ATTN:", LABEL_X, yLeft);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(clientAttn || "", VALUE_X, yLeft);
+
+    yLeft += LINE_GAP;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("PROJECT NAME:", LABEL_X, yLeft);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(projectName || "", VALUE_X, yLeft);
+
+    // Right column
+    let yRight = projectTopY;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("DATE:", RIGHT_LABEL_X, yRight);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(formattedDate, RIGHT_VALUE_X, yRight);
+
+    yRight += LINE_GAP;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("TRANSMITTAL NO:", RIGHT_LABEL_X, yRight);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(transmittalNoSafe, RIGHT_VALUE_X, yRight);
+
+    yRight += LINE_GAP;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("FABRICATOR JOB NO:", RIGHT_LABEL_X, yRight);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(fabricatorJobNoSafe, RIGHT_VALUE_X, yRight);
+
+    yRight += LINE_GAP;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("ISSUED BY:", RIGHT_LABEL_X, yRight);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(solName || "", RIGHT_VALUE_X, yRight);
+
+    yRight += LINE_GAP;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("SEQUENCE NO:", RIGHT_LABEL_X, yRight);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(sequenceNoSafe || "", RIGHT_VALUE_X, yRight);
+
+    yRight += LINE_GAP;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("SOL JOB NO:", RIGHT_LABEL_X, yRight);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(solProjectNo || "", RIGHT_VALUE_X, yRight);
+
+    const projectBlockBottomY = Math.max(yLeft, yRight);
+
+    // ===== WE ARE SENDING YOU (revision-derived) =====
+    const checkbox = (count) => (count > 0 ? "[x]" : "[ ]");
+    const weTopY = projectBlockBottomY + 25;
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("WE ARE SENDING YOU:", LEFT_X, weTopY);
+
+    const checkboxLines = [
+      { qty: newItemForApprovalQty, label: "NEW ITEM FOR APPROVAL" },
+      { qty: newItemForFabFieldQty, label: "NEW ITEM FOR FAB/FIELD" },
+      { qty: revisedItemForApprovalQty, label: "REVISED ITEM FOR APPROVAL" },
+      { qty: revisedItemForFabFieldQty, label: "REVISED ITEM FOR FAB/FIELD" },
+    ];
+
+    let yCheck = weTopY + LINE_GAP * 1.5;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+
+    checkboxLines.forEach(({ qty, label }) => {
+      const mark = checkbox(qty);
+      // Left: checkbox + label
+      doc.text(`${mark} ${label}`, LABEL_X, yCheck);
+      // Right: Drg Qty label and value aligned to grid
+      doc.text("Drg Qty:", RIGHT_LABEL_X, yCheck);
+      doc.text(String(qty), RIGHT_VALUE_X, yCheck);
+      yCheck += LINE_GAP;
+    });
+
+    // Total line
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("Total Drg Qty:", RIGHT_LABEL_X, yCheck + LINE_GAP);
+    doc.text(String(totalQty), RIGHT_VALUE_X, yCheck + LINE_GAP);
+
+    const tableStartY = yCheck + LINE_GAP * 2;
+
+    // Table generation (group by description), starting below WE ARE SENDING YOU
     let grouped = {};
     tableDrawings.forEach((item) => {
       const desc = item.void ? `${item.desc} [VOID]` : item.desc;
@@ -1072,11 +1248,14 @@ const TransmittalForm = () => {
     ]);
 
     autoTable(doc, {
-      startY: y + 60,
+      startY: tableStartY,
       head: pdfTableHeaders,
       body: pdfTableData,
       styles: { fontSize: 10, cellPadding: 4 },
-      headStyles: { fillColor: [0, 112, 192] },
+      headStyles: {
+        fillColor: [0, 112, 192],
+        valign: "middle",
+      },
       theme: "grid",
     });
 
@@ -1097,7 +1276,7 @@ const TransmittalForm = () => {
         "SOL Team Leader:",
         solTeamLeader,
       ],
-      ["SOL JOB NO.:", solJobNo, "PROJECT NAME:", projectName],
+      ["SOL PROJECT NO.:", solProjectNo, "PROJECT NAME:", projectName],
       [],
       [
         "S.No",
@@ -1533,61 +1712,193 @@ const TransmittalForm = () => {
       setUploadPhase("processing");
       const fabricatorJobNo = jobNoRef.current?.value || "";
       const fabricatorCoordinator = coordinatorRef.current?.value || "";
-      const solJobNo = solJobNoRef.current?.value || "";
+      const solProjectNo = solJobNoRef.current?.value || "";
       const fabricatorName = fabricatorNameRef.current?.value || "";
       const solTeamLeader = teamLeaderRef.current?.value || "";
 
-      // Calculate drawing quantities
+      // Calculate drawing quantities (revision-based categories)
       let newItemForApprovalQty = 0;
       let newItemForFabFieldQty = 0;
-      let deletedItemQty = 0;
       let revisedItemForApprovalQty = 0;
       let revisedItemForFabFieldQty = 0;
 
-      tableDrawings.forEach((d) => {
-        const hasDateSentForApproval =
-          d.dateSentForApproval && d.dateSentForApproval.trim() !== "";
-        const hasDateSentForFab =
-          d.dateSentForFab && d.dateSentForFab.trim() !== "";
-
-        if (d.void) {
-          deletedItemQty++;
-        } else if (hasDateSentForApproval) {
-          newItemForApprovalQty++;
-        } else if (hasDateSentForFab) {
-          newItemForFabFieldQty++;
-        }
+      (tableDrawings || []).forEach((d) => {
+        if (d.void) return;
+        const cls = classifyRevisionForTransmittal(d.rev);
+        if (cls === "newApproval") newItemForApprovalQty += 1;
+        else if (cls === "newFab") newItemForFabFieldQty += 1;
+        else if (cls === "revApproval") revisedItemForApprovalQty += 1;
+        else if (cls === "revFab") revisedItemForFabFieldQty += 1;
       });
 
-      // Generate PDF
+      // Generate PDF - Letter of Transmittal (fixed grid layout, same as handleDownload)
       const doc = new jsPDF("p", "pt", "a4");
-      let y = 40;
 
-      doc.setFontSize(14);
-      doc.text("STRUCTURES ONLINE", 40, y);
-      doc.setFontSize(10);
-      doc.text("C 56A/27, Sec-62, Noida-201307", 40, y + 15);
-      doc.text("Tel:+911202403056, www.structuresonline.net", 40, y + 30);
-      doc.text("E:mail: mahesh_teli@sol-mail.net", 40, y + 45);
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const marginTop = 40;
 
-      doc.setFontSize(16);
-      doc.text("LETTER OF TRANSMITTAL", 350, y + 10);
-
-      y += 80;
       const todayDate = new Date();
-      const formattedDate = `${String(todayDate.getMonth() + 1).padStart(
-        2,
-        "0"
-      )}-${String(todayDate.getDate()).padStart(
-        2,
-        "0"
-      )}-${todayDate.getFullYear()}`;
-      doc.setFontSize(10);
-      doc.setFont("helvetica", "normal");
-      doc.text(`PROJECT NAME: ${projectName}`, 40, y + 30);
-      doc.text(`DATE: ${formattedDate}`, 350, y);
+      const formattedDate = `${String(todayDate.getDate()).padStart(2, "0")}-${String(
+        todayDate.getMonth() + 1
+      ).padStart(2, "0")}-${todayDate.getFullYear()}`;
 
-      // Table for PDF
+      const fabricatorJobNoSafe = fabricatorJobNo || String(projectNo || "");
+      const fabricatorNameSafe = fabricatorName || "";
+      const clientCompany = fabricatorNameSafe;
+      const clientAttn = fabricatorCoordinator || "";
+      const solName = teamLeaderRef.current?.value || "";
+      const solEmail = solTlEmail || "";
+      const transmittalNoSafe = transmittalName || zipName || "";
+      const sequenceNoSafe =
+        selectedPackageName ||
+        (selectedPackageId != null ? String(selectedPackageId) : "");
+
+      // ===== HEADER (locked positions) =====
+      let y = marginTop;
+
+      // Top-left stacked
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(14);
+      doc.text("STRUCTURES ONLINE", LEFT_X, y);
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      y += LINE_GAP + 1;
+      doc.text("C 56A/27, Sec-62, Noida-201307", LEFT_X, y);
+      y += LINE_GAP;
+      doc.text("Tel:+911202403056 | www.structuresonline.net", LEFT_X, y);
+      y += LINE_GAP;
+      doc.text("E-mail:", LABEL_X, y);
+      doc.text(solEmail || "", VALUE_X, y);
+
+      const headerBottomY = y;
+
+      // Top-right title
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(18);
+      const titleY = marginTop + 10;
+      doc.text("LETTER OF TRANSMITTAL", 555, titleY, { align: "right" });
+
+      // ===== PROJECT INFO BLOCK (form-style) =====
+      const projectTopY = headerBottomY + 30;
+      doc.setFontSize(11);
+
+      // Left column
+      let yLeft = projectTopY;
+      doc.setFont("helvetica", "bold");
+      doc.text("TO:", LABEL_X, yLeft);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(clientCompany || "", VALUE_X, yLeft);
+
+      yLeft += LINE_GAP;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("ATTN:", LABEL_X, yLeft);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(clientAttn || "", VALUE_X, yLeft);
+
+      yLeft += LINE_GAP;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("PROJECT NAME:", LABEL_X, yLeft);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(projectName || "", VALUE_X, yLeft);
+
+      // Right column
+      let yRight = projectTopY;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("DATE:", RIGHT_LABEL_X, yRight);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(formattedDate, RIGHT_VALUE_X, yRight);
+
+      yRight += LINE_GAP;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("TRANSMITTAL NO:", RIGHT_LABEL_X, yRight);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(transmittalNoSafe, RIGHT_VALUE_X, yRight);
+
+      yRight += LINE_GAP;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("FABRICATOR JOB NO:", RIGHT_LABEL_X, yRight);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(fabricatorJobNoSafe, RIGHT_VALUE_X, yRight);
+
+      yRight += LINE_GAP;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("ISSUED BY:", RIGHT_LABEL_X, yRight);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(solName || "", RIGHT_VALUE_X, yRight);
+
+      yRight += LINE_GAP;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("SEQUENCE NO:", RIGHT_LABEL_X, yRight);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(sequenceNoSafe || "", RIGHT_VALUE_X, yRight);
+
+      yRight += LINE_GAP;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("SOL JOB NO:", RIGHT_LABEL_X, yRight);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.text(solProjectNo || "", RIGHT_VALUE_X, yRight);
+
+      const projectBlockBottomY = Math.max(yLeft, yRight);
+
+      // ===== WE ARE SENDING YOU (revision-derived) =====
+      const checkbox = (count) => (count > 0 ? "[x]" : "[ ]");
+      const weTopY = projectBlockBottomY + 25;
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("WE ARE SENDING YOU:", LEFT_X, weTopY);
+
+      const checkboxLines = [
+        { qty: newItemForApprovalQty, label: "NEW ITEM FOR APPROVAL" },
+        { qty: newItemForFabFieldQty, label: "NEW ITEM FOR FAB/FIELD" },
+        { qty: revisedItemForApprovalQty, label: "REVISED ITEM FOR APPROVAL" },
+        { qty: revisedItemForFabFieldQty, label: "REVISED ITEM FOR FAB/FIELD" },
+      ];
+
+      let yCheck = weTopY + LINE_GAP * 1.5;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+
+      checkboxLines.forEach(({ qty, label }) => {
+        const mark = checkbox(qty);
+        doc.text(`${mark} ${label}`, LABEL_X, yCheck);
+        doc.text("Drg Qty:", RIGHT_LABEL_X, yCheck);
+        doc.text(String(qty), RIGHT_VALUE_X, yCheck);
+        yCheck += LINE_GAP;
+      });
+
+      const totalQtyForPdf =
+        newItemForApprovalQty +
+        newItemForFabFieldQty +
+        revisedItemForApprovalQty +
+        revisedItemForFabFieldQty;
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.text("Total Drg Qty:", RIGHT_LABEL_X, yCheck + LINE_GAP);
+      doc.text(String(totalQtyForPdf), RIGHT_VALUE_X, yCheck + LINE_GAP);
+
+      const tableStartY = yCheck + LINE_GAP * 2;
+
+      // Table for PDF (group by description), starting below WE ARE SENDING YOU
       let grouped = {};
       tableDrawings.forEach((item) => {
         const desc = item.void ? `${item.desc} [VOID]` : item.desc;
@@ -1606,11 +1917,14 @@ const TransmittalForm = () => {
       ]);
 
       autoTable(doc, {
-        startY: y + 60,
+        startY: tableStartY,
         head: pdfTableHeaders,
         body: pdfTableData,
         styles: { fontSize: 10, cellPadding: 4 },
-        headStyles: { fillColor: [0, 112, 192] },
+        headStyles: {
+          fillColor: [0, 112, 192],
+          valign: "middle",
+        },
         theme: "grid",
       });
 
@@ -1631,7 +1945,7 @@ const TransmittalForm = () => {
           "SOL Team Leader:",
           solTeamLeader,
         ],
-        ["SOL JOB NO.:", solJobNo, "PROJECT NAME:", projectName],
+        ["SOL PROJECT NO.:", solProjectNo, "PROJECT NAME:", projectName],
         [],
         [
           "S.No",
@@ -1816,16 +2130,29 @@ const TransmittalForm = () => {
             if (c?.name) clientNameSafe = c.name;
           }
         } catch {}
+        // Derive submittal metadata for standard email template
+        const safePackage = selectedPackage || null;
+        const submittalNo = safePackage?.packageNumber || undefined;
+        const submittalTitle = safePackage?.name || undefined;
+
         const resp = await fetch("/api/send-email", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             to: allRecipients,
-            subject: emailSubject || undefined,
+            // Use standard Steel Vault submittal email template
+            emailType: "SUBMITTAL_STANDARD",
+            // Allow optional custom subject when enabled
+            subject:
+              useCustomSubject && emailSubject?.trim()
+                ? emailSubject.trim()
+                : undefined,
             text: emailBody || undefined,
             clientName: clientNameSafe || undefined,
             projectName: projectName || undefined,
             submittalName: selectedPackageName || undefined,
+            submittalNo: submittalNo,
+            submittalTitle: submittalTitle,
             storagePath: (zipStoragePath || "").replace(/^(gs|s3):\/\/[^/]+\//, ""),
           }),
         });
@@ -1910,7 +2237,7 @@ const TransmittalForm = () => {
           />
         </div>
         <div>
-          <label>SOL JOB NO:</label>
+          <label>SOL PROJECT NO:</label>
           <input
             ref={solJobNoRef}
             className="border w-full px-2 py-1 rounded"
@@ -2083,12 +2410,21 @@ const TransmittalForm = () => {
         </div>
         <div className="md:col-span-2 grid grid-cols-1 gap-4">
           <div>
-            <label className="text-sm">Subject</label>
+            <label className="text-sm flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                checked={useCustomSubject}
+                onChange={(e) => setUseCustomSubject(e.target.checked)}
+              />
+              Use custom subject
+            </label>
             <input
               value={emailSubject}
               onChange={(e) => setEmailSubject(e.target.value)}
-              className="w-full border p-2 rounded"
-              placeholder="Subject"
+              className="w-full border p-2 rounded mt-1 disabled:bg-gray-100 disabled:cursor-not-allowed"
+              placeholder="Enter custom email subject (optional)"
+              disabled={!useCustomSubject}
             />
           </div>
           <div>
@@ -2124,13 +2460,17 @@ const TransmittalForm = () => {
           disabled={
             !tableDrawings.some(
               (d) => Array.isArray(d.attachedPdfs) && d.attachedPdfs.length > 0
-            )
+            ) &&
+            !Array.isArray(approvedExtras)?.length &&
+            !Array.isArray(approvedModels)?.length
           }
           title={
             !tableDrawings.some(
               (d) => Array.isArray(d.attachedPdfs) && d.attachedPdfs.length > 0
-            )
-              ? "Attach at least one PDF drawing first"
+            ) &&
+            !Array.isArray(approvedExtras)?.length &&
+            !Array.isArray(approvedModels)?.length
+              ? "Attach at least one drawing or approved attachment first"
               : undefined
           }
         >
