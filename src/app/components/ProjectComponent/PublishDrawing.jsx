@@ -354,8 +354,7 @@ const PublishDrawing = () => {
   // Refs
   const excelInputRef = useRef(null);
   const pdfDrawingsInputRef = useRef(null);
-  const extrasUploadRef = useRef(null);
-  const modelInputRef = useRef(null);
+  const attachmentsUploadRef = useRef(null);
   const pollTimersRef = useRef(new Set());
 
   // Cleanup any pending poll timers on unmount
@@ -934,39 +933,27 @@ const PublishDrawing = () => {
 
   /* ====== Extras / 3D: stage locally ONLY (no cloud here) ====== */
   const handleFileChange = useCallback(
-    (e, type) => {
+    (e) => {
       if (!useDrawingStore.getState().projectNo)
         return alert("Please select a Project No. first.");
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
+      const staged = files.map((file) => ({
+        id: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
+        type: file.type,
+        fileType: "Extras", // treat all attachments uniformly; routing is handled later by extension + electronic name
+        uploaded: true,
+        uploadedAt: new Date().toISOString(),
+        file, // keep actual File to put in ZIP later
+      }));
 
-      if (type === "Extras" || type === "3D Model") {
-        const staged = files.map((file) => ({
-          id: crypto.randomUUID(),
-          name: file.name,
-          size: file.size,
-          type: file.type,
-          fileType: type,
-          uploaded: true, // staged and ready (local)
-          uploadedAt: new Date().toISOString(),
-          file, // keep actual File to put in ZIP later
-        }));
+      const merged = [...safeArr(extras), ...staged];
+      const result = merged.map((f, idx) => ({ ...f, slno: idx + 1 }));
+      setExtras(result);
 
-        // Directly add to the main tables instead of pending
-        if (type === "Extras") {
-          const merged = [...safeArr(extras), ...staged];
-          const result = merged.map((f, idx) => ({ ...f, slno: idx + 1 }));
-          console.log("Setting extras to:", result);
-          setExtras(result);
-        } else {
-          const merged = [...safeArr(models), ...staged];
-          const result = merged.map((f, idx) => ({ ...f, slno: idx + 1 }));
-          console.log("Setting models to:", result);
-          setModels(result);
-        }
-
-        setSelectedAttachmentRows(new Set());
-      }
+      setSelectedAttachmentRows(new Set());
 
       if (e?.target) e.target.value = "";
     },
@@ -1482,8 +1469,11 @@ const PublishDrawing = () => {
     const c = String(cat || "")
       .trim()
       .toUpperCase();
-    if (c === "A") return "Shop Drawing";
-    if (c === "G") return "Erection Drawing";
+    // G -> Anchor Bolt & Erection Drawing
+    if (c === "G") return "Anchor Bolt & Erection Drawing";
+    // M / A -> Shop Drawing
+    if (c === "M" || c === "A") return "Shop Drawing";
+    // W -> Part drawing
     if (c === "W") return "Part Drawing";
     if (!c) return "-";
     return "Other";
@@ -2420,49 +2410,28 @@ const PublishDrawing = () => {
           <>
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 shadow-sm mb-2">
               <div className="text-sm font-semibold text-amber-900 mb-2">
-                Upload Attachments (Extra & 3D Model)
+                Upload Attachments
               </div>
               <div className="flex gap-3 items-center flex-wrap">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-700">Extra:</span>
+                  <span className="text-xs text-gray-700">Files:</span>
                   <input
                     type="file"
                     multiple
-                    onChange={(e) => handleFileChange(e, "Extras")}
-                    ref={extrasUploadRef}
+                    onChange={handleFileChange}
+                    ref={attachmentsUploadRef}
                     className="hidden"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      if (extrasUploadRef.current) {
-                        extrasUploadRef.current.click();
+                      if (attachmentsUploadRef.current) {
+                        attachmentsUploadRef.current.click();
                       }
                     }}
                     className="bg-amber-700 text-white px-3 py-1.5 text-xs rounded hover:bg-amber-800"
                   >
-                    Browse Extra
-                  </button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-700">3D Model:</span>
-                  <input
-                    type="file"
-                    multiple
-                    onChange={(e) => handleFileChange(e, "3D Model")}
-                    ref={modelInputRef}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (modelInputRef.current) {
-                        modelInputRef.current.click();
-                      }
-                    }}
-                    className="bg-fuchsia-700 text-white px-3 py-1.5 text-xs rounded hover:bg-fuchsia-800"
-                  >
-                    Browse 3D Model
+                    Browse Attachments
                   </button>
                 </div>
               </div>

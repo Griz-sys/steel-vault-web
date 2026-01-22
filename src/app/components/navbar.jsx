@@ -195,7 +195,7 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
       </div>
       {/* Contact Modal */}
       <div id="contact-modal" className="hidden fixed inset-0 z-[1000] bg-black/40 flex items-center justify-center">
-        <div className="bg-white rounded-md shadow-lg w-[90%] max-w-sm p-5">
+        <div className="bg-white rounded-md shadow-lg w-[95%] max-w-2xl p-5">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-lg font-semibold">Contact Us</h3>
             <button
@@ -206,9 +206,78 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
               ✕
             </button>
           </div>
-          <div className="space-y-2 text-sm">
-            <div className="font-medium">service@sol-mail.net</div>
-            <div className="font-medium">+1 (602) 563 5958</div>
+          <div className="space-y-4 text-sm max-h-96 overflow-y-auto pr-2">
+            {/* Key Contacts */}
+            <div className="space-y-3">
+              <div>
+                <div className="font-semibold">John Kunch</div>
+                <div>Project Director</div>
+                <div>Skype: j</div>
+                <div>Ph: (+1) 480.734.5384</div>
+                <div>Email: <a href="mailto:john@sol-mail.net" className="text-cyan-800 underline">john@sol-mail.net</a></div>
+              </div>
+
+              <div>
+                <div className="font-semibold">Pankaj Goel</div>
+                <div>Managing Partner</div>
+                <div>Skype: p</div>
+                <div>Ph: (+1) 630.659.7862</div>
+                <div>Email: <a href="mailto:pgoel@sol-mail.net" className="text-cyan-800 underline">pgoel@sol-mail.net</a></div>
+              </div>
+
+              <div>
+                <div className="font-semibold">MK Mishra</div>
+                <div>Managing Partner</div>
+                <div>Skype: mk_sol</div>
+                <div>Ph: (+1) 602.490.0739</div>
+                <div>Email: <a href="mailto:mk@sol-mail.net" className="text-cyan-800 underline">mk@sol-mail.net</a></div>
+              </div>
+
+              <div>
+                <div className="font-semibold">Marieta Tat</div>
+                <div>Senior Project Manager</div>
+                <div>Skype: marieta.tat1</div>
+                <div>Ph: (+1) 864.266.8467</div>
+                <div>Email: <a href="mailto:tat@ussol.net" className="text-cyan-800 underline">tat@ussol.net</a></div>
+              </div>
+
+              <div>
+                <div className="font-semibold">Moti Lal</div>
+                <div>Director-Technical</div>
+                <div>Skype: moti_lal</div>
+                <div>Ph: (+1) 480.409.4389</div>
+                <div>Email: <a href="mailto:moti@sol-mail.net" className="text-cyan-800 underline">moti@sol-mail.net</a></div>
+              </div>
+            </div>
+
+            <hr className="border-gray-200" />
+
+            {/* Offices */}
+            <div className="space-y-3">
+              <div>
+                <div className="font-semibold">US Office 1</div>
+                <div>P.O. Box 6504</div>
+                <div>Glendale, AZ 85312-6504</div>
+                <div>Tel: (+1) 480.734.5384</div>
+              </div>
+
+              <div>
+                <div className="font-semibold">US Office 2</div>
+                <div>1600 N. Randall Rd, Suite 155</div>
+                <div>Elgin, IL 60123</div>
+                <div>Tel: (+1) 630.659.7862</div>
+              </div>
+
+              <div>
+                <div className="font-semibold">India Office</div>
+                <div>C56A/27, Sector-62</div>
+                <div>Noida-201307, Uttar Pradesh</div>
+                <div>Tel: (+91) 120.240.0356</div>
+                <div>Fax: (+91) 120.240.0355</div>
+                <div>Tel (VOIP): (+1) 408.465.5245</div>
+                <div>Fax: (+1) 888.791.0181</div>
+              </div>
+            </div>
           </div>
           <div className="mt-4 flex justify-end">
             <button

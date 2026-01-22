@@ -73,8 +73,10 @@ export default function Dashboard() {
 
   const headers = [
     "SOL Project No",
+    "Client Project No",
     "Project Name",
     "Client",
+    "Client PM",
     "Weightage (t)",
     "SOL TL",
     "Last Submission"
@@ -82,28 +84,51 @@ export default function Dashboard() {
 
   const keys = [
     "solProjectNo",
+    "clientProjectNo",
     "name",
     "clientName",
+    "clientPMName",
     "weightTonnage",
     "solTLName",
     "lastSubmission"
   ];
 
-  // Map projects to add clientName, solTLName, and lastSubmission for table
-  const tableData = filteredData.map((p) => ({
-    ...p,
-    clientName: p.client?.name || p.clientName || "-",
-    solTLName: p.solTL?.name || p.solTLName || "-",
-    lastSubmission: lastSubmissionMap[p.id]
+  // Map projects to add display fields for table
+  const tableData = filteredData.map((p) => {
+    const clientName = p.client?.name || p.clientName || "-";
+    const clientProjectNo =
+      p.clientProjectNo ||
+      p.ClientprojectNo ||
+      p.client?.clientJobNo ||
+      "-";
+    const clientPMName = p.clientPM?.name || "-";
+    const solTLName = p.solTL?.name || p.solTLName || "-";
+    const lastSubmission = lastSubmissionMap[p.id]
       ? new Date(lastSubmissionMap[p.id]).toLocaleDateString()
-      : "-"
-  }));
+      : "-";
+
+    return {
+      ...p,
+      clientName,
+      clientProjectNo,
+      clientPMName,
+      solTLName,
+      lastSubmission,
+    };
+  });
 
   return (
     <div className="p-6">
       <SearchFilter
         data={projects}
-        searchFields={["solProjectNo", "name", "clientName", "weightTonnage"]}
+        searchFields={[
+          "solProjectNo",
+          "clientProjectNo",
+          "name",
+          "client",
+          "clientPM",
+          "weightTonnage",
+        ]}
         onFilteredDataChange={setFilteredData}
       />
       <div className="p-4 bg-white mt-6">

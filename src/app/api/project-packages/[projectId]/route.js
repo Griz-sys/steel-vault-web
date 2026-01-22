@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma.js';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,6 +15,28 @@ export async function GET(req, { params }) {
     if (!Number.isFinite(numId) || numId <= 0) {
       return NextResponse.json([], { status: 200 });
     }
+
+    // Check user permissions - only TL assigned to project or admin can view packages
+    const session = await getServerSession(authOptions);
+    const currentUser = session?.user;
+    if (currentUser) {
+      const userType = String(currentUser?.userType || '').toLowerCase();
+      const isAdmin = userType === 'admin';
+      
+      if (!isAdmin) {
+        // Check if user is the assigned TL for this project
+        const project = await prisma.project.findUnique({
+          where: { id: BigInt(numId) },
+          select: { solTLId: true },
+        });
+        
+        if (project && Number(project.solTLId) !== Number(currentUser.id)) {
+          // User is not the assigned TL for this project
+          return NextResponse.json([], { status: 200 });
+        }
+      }
+    }
+
     const items = await prisma.projectPackage.findMany({
       where: { projectid: BigInt(numId) },
       orderBy: { createdat: 'desc' },

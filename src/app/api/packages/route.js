@@ -10,6 +10,9 @@ export async function GET(req) {
     const projectId = Number(searchParams.get('projectId'));
     if (!projectId) return NextResponse.json([]);
 
+    // Note: TL filtering is enforced at the frontend level in /dashboard/admin/projects
+    // Projects are filtered by solTLId, so packages are only shown for assigned projects
+
     // Introspect columns to handle varying casing/names
     const cols = await prisma.$queryRaw`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ProjectPackage'`;
     const colSet = new Set((cols || []).map((r) => r.column_name || r.column_Name || r.COLUMN_NAME));

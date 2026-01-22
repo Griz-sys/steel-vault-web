@@ -110,10 +110,13 @@ export function matchFile(rule, file) {
     return true;
   }
 
-  // 2) Extension (lowercase, without dot). Acts as a filter only.
+  // 2) Extension (lowercase, without dot). Acts as a filter.
+  //    - If an extension is configured, the file must match it.
+  //    - Whether the rule matches overall may still depend on itemCategory.
+  let extensionMatches = true;
   if (extensionRaw && extensionRaw !== "all") {
     if (!fileExt || fileExt !== extensionRaw) return false;
-    return true;
+    extensionMatches = true;
   }
 
   // 3) Item Category (Uploaded only). Case-insensitive, ALL means no filter.
@@ -121,13 +124,14 @@ export function matchFile(rule, file) {
     // Category applies only to Uploaded drawings
     if (fileSource !== "uploaded") return false;
     const normRuleCat = normalizeItemCategoryLabel(itemCategoryRaw);
-    if (!normRuleCat || normRuleCat === "all") return true;
+    if (!normRuleCat || normRuleCat === "all") return extensionMatches;
     const normFileCat = normalizeItemCategoryLabel(fileCatRaw);
     if (!normFileCat || normFileCat !== normRuleCat) return false;
-    return true;
+    return extensionMatches;
   }
 
-  // 4) If no criteria set -> include file
+  // 4) If only extension was configured (and matched), or no criteria set -> include file
+  if (extensionRaw && extensionRaw !== "all") return extensionMatches;
   return true;
 }
 

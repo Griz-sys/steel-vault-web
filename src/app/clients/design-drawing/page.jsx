@@ -116,7 +116,7 @@ const DesignDrawingPage = () => {
     }
   };
 
-  // on mount: if logged-in user is a client, fetch their projects
+  // on mount: fetch projects based on role
   useEffect(() => {
     const init = async () => {
       try {
@@ -124,20 +124,50 @@ const DesignDrawingPage = () => {
   if (!meRes.ok) return;
   const me = await meRes.json();
   setMe(me);
-        if (me && me.userType && me.userType.toLowerCase() === 'client' && me.client && me.client.id) {
-          const clientId = me.client.id;
-          setCurrentClientName(me.client.name || '');
-          // fetch projects for client
-          try {
-            const pr = await fetch(`/api/projects?clientId=${clientId}`);
-            if (!pr.ok) return;
-            const projData = await pr.json();
-            setProjects(Array.isArray(projData) ? projData : []);
-            if (Array.isArray(projData) && projData.length > 0) {
-              setSelectedProjectId(String(projData[0].id));
+        if (me && me.userType) {
+          const type = String(me.userType).toLowerCase();
+
+          // Admin: see all projects
+          if (type.includes('admin')) {
+            try {
+              const pr = await fetch('/api/projects');
+              if (!pr.ok) return;
+              const projData = await pr.json();
+              setProjects(Array.isArray(projData) ? projData : []);
+            } catch (e) {
+              // ignore
             }
-          } catch (e) {
-            // ignore
+          }
+
+          // Client user: only their client projects
+          if (type.includes('client') && me.client && me.client.id) {
+            const clientId = me.client.id;
+            setCurrentClientName(me.client.name || '');
+            try {
+              const pr = await fetch(`/api/projects?clientId=${clientId}`);
+              if (!pr.ok) return;
+              const projData = await pr.json();
+              setProjects(Array.isArray(projData) ? projData : []);
+            } catch (e) {
+              // ignore
+            }
+          }
+
+          // Client PM: only projects where they are client PM
+          if (type.includes('client') && !me.client && me.id) {
+            try {
+              const pr = await fetch('/api/projects');
+              if (!pr.ok) return;
+              let projData = await pr.json();
+              const uid = Number(me.id);
+              projData = (projData || []).filter((p) => {
+                const pm = p?.clientPm ?? p?.clientPM ?? p?.clientpm ?? p?.client_pm;
+                return pm != null && Number(pm) === uid;
+              });
+              setProjects(Array.isArray(projData) ? projData : []);
+            } catch (e) {
+              // ignore
+            }
           }
         }
       } catch (e) {
@@ -173,6 +203,7 @@ const DesignDrawingPage = () => {
                 onChange={(e) => setSelectedProjectId(e.target.value)}
                 className="border border-gray-300 rounded px-3 py-2 w-full mb-2"
               >
+                <option value="">Select Project</option>
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}

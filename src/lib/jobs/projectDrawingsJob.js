@@ -536,6 +536,48 @@ class ProjectDrawingService {
       createData.category = entry.category;
     }
 
+    // Persist extended metadata when provided
+    if (entry.description != null) {
+      createData.description = entry.description;
+    }
+    if (entry.assy_qty != null) {
+      const num = Number(entry.assy_qty);
+      if (!Number.isNaN(num)) {
+        createData.assy_qty = num;
+      }
+    }
+    if (entry.finish != null) {
+      createData.finish = entry.finish;
+    }
+    if (entry.date_sent_for_approval) {
+      createData.date_sent_for_approval = new Date(
+        String(entry.date_sent_for_approval)
+      );
+    }
+    if (entry.date_sent_for_fab_field) {
+      createData.date_sent_for_fab_field = new Date(
+        String(entry.date_sent_for_fab_field)
+      );
+    }
+    if (entry.remark != null) {
+      createData.remark = entry.remark;
+    }
+    if (entry.mod != null) {
+      createData.mod = entry.mod;
+    }
+    if (entry.det != null) {
+      createData.det = entry.det;
+    }
+    if (entry.chk != null) {
+      createData.chk = entry.chk;
+    }
+    if (entry.sheet_size != null) {
+      createData.sheet_size = entry.sheet_size;
+    }
+    if (entry.rev_remark != null) {
+      createData.rev_remark = entry.rev_remark;
+    }
+
     return createData;
   }
 
@@ -727,6 +769,18 @@ export async function handlePublishJob(job, prisma) {
       revision: d.revision || d.rev || d.REV || d.Rev || null,
       fileNames: d.fileNames || (d.fileName ? [d.fileName] : []),
       issueDate: d.issueDate || null,
+      // Extended metadata from parsed Excel / UI (optional)
+      description: d.description ?? d.desc ?? d.item ?? null,
+      assy_qty: d.assy_qty ?? null,
+      finish: d.finish ?? null,
+      date_sent_for_approval: d.date_sent_for_approval ?? null,
+      date_sent_for_fab_field: d.date_sent_for_fab_field ?? null,
+      remark: d.remark ?? null,
+      mod: d.mod ?? null,
+      det: d.det ?? null,
+      chk: d.chk ?? null,
+      sheet_size: d.sheet_size ?? null,
+      rev_remark: d.rev_remark ?? null,
     };
     
     // Debug logging for category flow

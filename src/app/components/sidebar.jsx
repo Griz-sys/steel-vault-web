@@ -106,10 +106,6 @@ export default function Sidebar({ initialUserType = null }) {
             label="Upload & Download Documents"
             href="/dashboard/home/upload_documents"
           />
-          <SidebarItem
-            label="View Project Files"
-            href="/dashboard/project/view-project-files"
-          />
           <SidebarItem label="Project Packages" href="/dashboard/admin/projects" />
         </CollapsibleGroup>
       )}

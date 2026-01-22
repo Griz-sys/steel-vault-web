@@ -145,9 +145,10 @@ const FolderStructure = () => {
             <div className="grid grid-cols-4 gap-4 mt-2">
               <label>Item Category (Uploaded)</label>
               <select
-                className="border rounded px-2 py-1"
+                className={`border rounded px-2 py-1 ${node.fileType === 'Extra' ? 'bg-gray-100 cursor-not-allowed' : ''}`}
                 value={node.fileDetails?.category || ''}
                 onChange={(e) => updateFileDetail(path, 'category', e.target.value)}
+                disabled={node.fileType === 'Extra'}
               >
                 <option value="">Item Category</option>
                 <option value="All">ALL</option>
@@ -158,9 +159,10 @@ const FolderStructure = () => {
 
               <label>Size</label>
               <select
-                className="border rounded px-2 py-1"
+                className={`border rounded px-2 py-1 ${node.fileType === 'Extra' ? 'bg-gray-100 cursor-not-allowed' : ''}`}
                 value={node.fileDetails?.size || 'A1'}
                 onChange={(e) => updateFileDetail(path, 'size', e.target.value)}
+                disabled={node.fileType === 'Extra'}
               >
                 <option value="A1">A1</option>
                 <option value="A2">A2</option>
@@ -247,6 +249,29 @@ const FolderStructure = () => {
                 <option value="Paint list">Paint list</option>
                 <option value="Transmittal">Transmittal</option>
                 <option value="Tekla Model">Tekla Model</option>
+                {/* New Electronic Name options */}
+                <option value="BFA">BFA</option>
+                <option value="Trans">Trans</option>
+                <option value="Hold List">Hold List</option>
+                <option value="VOID Log">VOID Log</option>
+                <option value="Engineering Calc">Engineering Calc</option>
+                <option value="Other">Other</option>
+                <option value="Rail dxf">Rail dxf</option>
+                <option value="ZEMAN">ZEMAN</option>
+                <option value="Assembly list">Assembly list</option>
+                <option value="Drawing list">Drawing list</option>
+                <option value="Perf">Perf</option>
+                <option value="VOID">VOID</option>
+                <option value="CAMBER">CAMBER</option>
+                <option value="Batch Print">Batch Print</option>
+                <option value="Calcs">Calcs</option>
+                <option value="DBA">DBA</option>
+                <option value="Part Mark">Part Mark</option>
+                <option value="Fabstation">Fabstation</option>
+                <option value="E">E</option>
+                <option value="AB">AB</option>
+                <option value="EM">EM</option>
+                <option value="STATION">STATION</option>
               </select>
             </div>
 

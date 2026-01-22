@@ -27,6 +27,7 @@ const TransmittalForm = () => {
     selectedPackage,
     selectedPackageId,
     selectedPackageName,
+    sequenceNo,
     transmittalName,
     submittalName,
     zipName,
@@ -34,6 +35,8 @@ const TransmittalForm = () => {
     clearLogName,
     setZipName,
   } = useDrawingStore();
+
+  const storeZipName = zipName;
 
   const router = useRouter();
 
@@ -323,9 +326,12 @@ const TransmittalForm = () => {
       const raw = (cat || "").toString().trim();
       if (!raw) return "";
       const up = raw.toUpperCase();
-      // Direct A/G/W codes from Excel
-      if (up === "A") return "Shop Drawing";
-      if (up === "G") return "Erection Drawing";
+      // New fixed codes from Excel:
+      // G -> Anchor Bolt & Erection Drawing
+      // M / A -> Shop Drawing
+      // W -> Part Drawing
+      if (up === "G") return "Anchor Bolt & Erection Drawing";
+      if (up === "M" || up === "A") return "Shop Drawing";
       if (up === "W") return "Part Drawing";
       // Legacy text labels from Excel (same logic as normalizeCategory)
       if (up.startsWith("SHOP") || up === "S" || up.startsWith("FABRICATION")) {
@@ -339,7 +345,7 @@ const TransmittalForm = () => {
         up === "GA" ||
         up.includes("GENERAL ARRANGEMENT")
       ) {
-        return "Erection Drawing";
+        return "Anchor Bolt & Erection Drawing";
       }
       if (up.includes("PART") || up.includes("COMPONENT") || up === "P") {
         return "Part Drawing";
@@ -557,9 +563,9 @@ const TransmittalForm = () => {
     }
 
     // Build submittal-source rows using the same rules as createSubmittalLogBlob:
-    //  - Prefer DB rows filtered by projectId+packageId
-    //  - Fallback to current on-screen tableDrawings so current transmittal is always included
-    let submittalSourceRows = [];
+    //  - Use DB rows filtered by projectId+packageId
+    //  - PLUS current on-screen tableDrawings so current transmittal is always included
+    let dbRows = [];
     try {
       if (projectIdNum) {
         const qp = new URLSearchParams({
@@ -571,33 +577,57 @@ const TransmittalForm = () => {
           cache: "no-store",
         });
         if (res.ok) {
-          const dbRows = (await res.json()) || [];
-          if (Array.isArray(dbRows) && dbRows.length > 0) {
-            submittalSourceRows = dbRows;
+          const raw = (await res.json()) || [];
+          if (Array.isArray(raw)) {
+            dbRows = raw;
           }
         }
       }
     } catch (e) {
       console.error("Failed to fetch submittal rows for Complete Log", e);
     }
+    // Always also incorporate current on-screen table (parsed Excel) as submittal source
+    // so newly uploaded/selected drawings are included even before DB persists them.
+    const drawingMetaMap = new Map();
+    (storeDrawings || []).forEach((src) => {
+      const dr = String(src.drgNo || src.drawingNo || "").trim();
+      const rv = String(src.rev || src.revision || "").trim();
+      if (!dr) return;
+      const key = `${dr}::${rv}`;
+      drawingMetaMap.set(key, src);
+    });
 
-    // If DB had no submittal rows, fall back to on-screen table
-    if (!Array.isArray(submittalSourceRows) || submittalSourceRows.length === 0) {
-      submittalSourceRows = (tableDrawings || []).map((d) => ({
-        drgNo: d.drawingNo,
-        title: d.desc,
-        sheet_name: d.sheetSize,
-        assy_qty: d.itemQty,
+    const uiRows = (tableDrawings || []).map((d) => {
+      const dr = String(d.drawingNo || d.drgNo || "").trim();
+      const rv = String(d.rev || "").trim();
+      const key = `${dr}::${rv}`;
+      const src = drawingMetaMap.get(key) || {};
+
+      return {
+        drgNo: dr,
+        description: src.description || src.item || d.desc || "",
+        assy_qty:
+          typeof src.assy_qty === "number"
+            ? src.assy_qty
+            : d.itemQty ?? src.assy_qty ?? null,
         category: d.category,
-        revision: d.rev,
-        issueDate:
-          d.dateSentForApproval || d.dateSentForFab || new Date().toISOString(),
-        status: d.void ? "VOID" : "",
-        remark: d.remark,
-      }));
-    }
+        revision: rv,
+        date_sent_for_approval:
+          src.date_sent_for_approval || d.dateSentForApproval || null,
+        date_sent_for_fab_field:
+          src.date_sent_for_fab_field || d.dateSentForFab || null,
+        remark: src.remark || src.status || d.remark || "",
+        mod: src.mod || src.modBy || src.modeler || "",
+        det: src.det || src.detailer || d.detailer || "",
+        chk: src.chk || src.checker || d.checker || "",
+        sheet_size: src.sheet_size || src.sheetSize || d.sheetSize || "",
+        rev_remark: src.rev_remark || src.revRemarks || "",
+      };
+    });
 
-    // Combine: all project history + submittal source rows, then dedupe
+    const submittalSourceRows = [...dbRows, ...uiRows];
+
+    // Combine: all project history + submittal source rows, then dedupe by ProjectDrawing.id when available
     const combined = [...(Array.isArray(rowsAll) ? rowsAll : []), ...submittalSourceRows];
     const seenKeys = new Set();
     const deduped = [];
@@ -605,193 +635,254 @@ const TransmittalForm = () => {
       const dr = row.drgNo || row.drawingNo || "";
       const rev = row.revision || row.rev || "";
       const cat = row.category || "";
-      const key = `${dr}::${rev}::${cat}`;
+      const key =
+        row.id != null
+          ? `id:${row.id}`
+          : `k:${dr}::${rev}::${cat}`;
       if (!seenKeys.has(key)) {
         seenKeys.add(key);
         deduped.push(row);
       }
     });
 
-    // Map to shared DTO shape and sort (may be empty; we still return a valid sheet)
-    const mapped = deduped
-      .map(mapProjectDrawing)
-      .filter(Boolean)
-      .sort((a, b) => {
-        const dn = String(a.drawingNo || "").localeCompare(
-          String(b.drawingNo || "")
-        );
-        if (dn !== 0) return dn;
-        return String(a.revision || "").localeCompare(
-          String(b.revision || "")
-        );
-      });
+    // Fetch Project for top header block
+    let project = null;
+    try {
+      if (projectIdNum) {
+        const resProj = await fetch("/api/projects", { cache: "no-store" });
+        if (resProj.ok) {
+          const list = await resProj.json();
+          if (Array.isArray(list)) {
+            const pid = Number(projectIdNum);
+            project = list.find((p) => Number(p.id) === pid) || null;
+          }
+        }
+      }
+    } catch (e) {
+      console.error("Failed to fetch project for Complete Log header", e);
+    }
+
+    // Helper: normalize category into section header labels
+    const normalizeCategoryHeader = (rawCat) => {
+      const c = (rawCat || "").toString().trim();
+      if (!c) return "OTHER";
+      const up = c.toUpperCase();
+      // Codes
+      if (up === "G") return "ANCHOR BOLT & ERECTION DRAWINGS";
+      if (up === "M" || up === "A") return "SHOP DRAWINGS";
+      if (up === "W") return "PART DRAWINGS";
+      // Text labels
+      if (up.startsWith("SHOP") || up.startsWith("FABRICATION") || up === "S")
+        return "SHOP DRAWINGS";
+      if (
+        up.startsWith("ERECTION") ||
+        up.includes("ANCHOR BOLT") ||
+        up.includes("ERECTION DRAWING") ||
+        up === "E" ||
+        up === "GA" ||
+        up.includes("GENERAL ARRANGEMENT")
+      )
+        return "ANCHOR BOLT & ERECTION DRAWINGS";
+      if (up.includes("PART") || up.includes("COMPONENT") || up === "P")
+        return "PART DRAWINGS";
+      return "OTHER";
+    };
+
+    // Helper: format Date/ISO string as DD-MMM-YY
+    const formatDateDdmmyy = (value) => {
+      if (!value) return "";
+      let d = null;
+      if (value instanceof Date) {
+        d = value;
+      } else if (typeof value === "string") {
+        const parsed = new Date(value);
+        if (!isNaN(parsed)) d = parsed;
+      }
+      if (!d) return "";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const months = [
+        "JAN",
+        "FEB",
+        "MAR",
+        "APR",
+        "MAY",
+        "JUN",
+        "JUL",
+        "AUG",
+        "SEP",
+        "OCT",
+        "NOV",
+        "DEC",
+      ];
+      const mmm = months[d.getMonth()] || "";
+      const yy = String(d.getFullYear()).slice(-2);
+      return `${dd}-${mmm}-${yy}`;
+    };
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Drawing Complete Log");
 
-    // Columns and header (column order fixed)
+    // Top header block from Project (before table)
+    const projectTitle =
+      project?.name || project?.description || project?.projectNo || "";
+    const fabricatorName =
+      project?.jobName || project?.client?.name || project?.clientName || "";
+    const fabricatorJobNo =
+      project?.projectNo ||
+      project?.ClientprojectNo ||
+      project?.clientProjectNo ||
+      "";
+    const fabricatorCoordinator =
+      project?.clientPM?.name || project?.clientPm?.name || "";
+    const solTeamLeader =
+      project?.solTL?.name || project?.teamLeader || project?.teamLead || "";
+    const solJobNo = project?.solProjectNo || project?.solJobNo || "";
+
+    const headerLines = [
+      projectTitle || "",
+      `FABRICATOR NAME : ${fabricatorName || ""}`,
+      `FABRICATOR JOB NO : ${fabricatorJobNo || ""}`,
+      `FABRICATOR CO-ORDINATOR : ${fabricatorCoordinator || ""}`,
+      `SOL TEAM Leader : ${solTeamLeader || ""}`,
+      `SOL JOB NO : ${solJobNo || ""}`,
+    ];
+
+    headerLines.forEach((text) => {
+      const row = ws.addRow([text]);
+      row.font = { bold: true };
+      row.alignment = { vertical: "middle", horizontal: "center" };
+      ws.mergeCells(`A${row.number}:N${row.number}`);
+    });
+
+    // Blank row between header block and table
+    ws.addRow([]);
+
+    // Columns and header (match Drawing-1 exactly)
     ws.columns = [
-      { key: "sno", width: 6 },
+      { key: "sn", width: 6 },
+      { key: "description", width: 36 },
       { key: "drawingNo", width: 22 },
-      { key: "title", width: 36 },
-      { key: "sheetName", width: 22 },
-      { key: "sheetQty", width: 10 },
-      { key: "drawingType", width: 16 },
-      { key: "revision", width: 10 },
-      { key: "issueDate", width: 16 },
-      { key: "status", width: 14 },
-      { key: "issuedFor", width: 18 },
-      { key: "remarks", width: 24 },
+      { key: "assyQty", width: 10 },
+      { key: "rev", width: 8 },
+      { key: "finish", width: 16 },
+      { key: "dateSentForApproval", width: 18 },
+      { key: "dateSentForFabField", width: 18 },
+      { key: "remark", width: 24 },
+      { key: "mod", width: 10 },
+      { key: "det", width: 10 },
+      { key: "chk", width: 10 },
+      { key: "sheetSize", width: 12 },
+      { key: "revRemark", width: 18 },
     ];
 
     const headerRow = ws.addRow([
-      "S.No",
+      "S.N",
+      "Description",
       "Drawing No",
-      "Sheet Title",
-      "Sheet Name",
-      "Sheet Qty",
-      "Drawing Type",
-      "Revision",
-      "Issue Date",
-      "Status",
-      "Issued For",
-      "Remarks",
+      "ASS'Y Qty",
+      "Rev",
+      "Finish",
+      "Date Sent for Approval",
+      "Date Sent for Fab/Field",
+      "Remark",
+      "MOD",
+      "DET",
+      "CHK",
+      "Sheet Size",
+      "Rev Remark",
     ]);
     headerRow.font = { bold: true };
     headerRow.alignment = { vertical: "middle", horizontal: "center" };
 
-    // Robust issueDate normalization: handles ISO strings, Date, or nested objects/metadata
-    const normalizeIssueDate = (row) => {
-      // Safely parse metadata/meta if they arrive as strings
-      let metadata = row?.metadata;
-      let meta = row?.meta;
-      try {
-        if (typeof metadata === "string") metadata = JSON.parse(metadata);
-      } catch {}
-      try {
-        if (typeof meta === "string") meta = JSON.parse(meta);
-      } catch {}
-
-      // Try common keys (camelCase, snake_case, nested)
-      let v =
-        row?.issueDate ??
-        metadata?.issueDate ??
-        metadata?.issue_date ??
-        meta?.issueDate ??
-        meta?.issue_date ??
-        row?.createdAt;
-      try {
-        if (!v) return "";
-        if (v instanceof Date) return v.toISOString().slice(0, 10);
-        if (typeof v === "string") {
-          const iso = v.match(/\d{4}-\d{2}-\d{2}/);
-          if (iso) return iso[0];
-          const d = new Date(v);
-          if (!isNaN(d)) return d.toISOString().slice(0, 10);
-          return v; // fallback raw string
-        }
-        if (typeof v === "object") {
-          if (v.$date) return String(v.$date).slice(0, 10);
-          if (v.date) return String(v.date).slice(0, 10);
-          // As a last resort, stringify
-          const s = JSON.stringify(v);
-          const iso = s.match(/\d{4}-\d{2}-\d{2}/);
-          if (iso) return iso[0];
-        }
-      } catch {}
-      return "";
-    };
-
-    const normalizeCreatedAt = (row) => {
-      // Prefer explicit createdAt; accept common variants if needed
-      let v =
-        row?.createdAt ?? row?.metadata?.createdAt ?? row?.meta?.createdAt;
-      try {
-        if (!v) return "";
-        if (v instanceof Date) {
-          const yyyy = v.getFullYear();
-          const mm = String(v.getMonth() + 1).padStart(2, "0");
-          const dd = String(v.getDate()).padStart(2, "0");
-          const hh = String(v.getHours()).padStart(2, "0");
-          const mi = String(v.getMinutes()).padStart(2, "0");
-          const ss = String(v.getSeconds()).padStart(2, "0");
-          return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`;
-        }
-        if (typeof v === "string") {
-          // Try to extract 'YYYY-MM-DD HH:MM:SS' or build from Date
-          const m = v.match(/(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/);
-          if (m) return `${m[1]} ${m[2]}`;
-          const d = new Date(v);
-          if (!isNaN(d)) {
-            const yyyy = d.getFullYear();
-            const mm = String(d.getMonth() + 1).padStart(2, "0");
-            const dd = String(d.getDate()).padStart(2, "0");
-            const hh = String(d.getHours()).padStart(2, "0");
-            const mi = String(d.getMinutes()).padStart(2, "0");
-            const ss = String(d.getSeconds()).padStart(2, "0");
-            return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`;
-          }
-          // Fallback to date-only if present
-          const iso = v.match(/\d{4}-\d{2}-\d{2}/);
-          if (iso) return `${iso[0]} 00:00:00`;
-          return v;
-        }
-        if (typeof v === "object") {
-          const raw = v.$date || v.date || JSON.stringify(v);
-          if (typeof raw === "string") {
-            const m = raw.match(/(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/);
-            if (m) return `${m[1]} ${m[2]}`;
-            const d = new Date(raw);
-            if (!isNaN(d)) {
-              const yyyy = d.getFullYear();
-              const mm = String(d.getMonth() + 1).padStart(2, "0");
-              const dd = String(d.getDate()).padStart(2, "0");
-              const hh = String(d.getHours()).padStart(2, "0");
-              const mi = String(d.getMinutes()).padStart(2, "0");
-              const ss = String(d.getSeconds()).padStart(2, "0");
-              return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`;
-            }
-            const iso = raw.match(/\d{4}-\d{2}-\d{2}/);
-            if (iso) return `${iso[0]} 00:00:00`;
-          }
-        }
-      } catch {}
-      return "";
-    };
-
-    mapped.forEach((m, idx) => {
-      const rawRow = m.raw || m;
-      const issueDate = normalizeIssueDate(rawRow) || normalizeCreatedAt(rawRow);
-      const statusText = (m.status || "").toString();
-      let remarksCell = m.remarks || "";
-      if (Array.isArray(m.fileNames) && m.fileNames.length) {
-        const filesJoined = m.fileNames.join(", ");
-        remarksCell = remarksCell
-          ? `${remarksCell} | Files: ${filesJoined}`
-          : filesJoined;
+    // Group drawings by category header, preserving category order as they appear
+    const categoryOrder = [];
+    const categoryBuckets = new Map();
+    deduped.forEach((row) => {
+      const header = normalizeCategoryHeader(row.category);
+      if (!categoryBuckets.has(header)) {
+        categoryBuckets.set(header, []);
+        categoryOrder.push(header);
       }
+      categoryBuckets.get(header).push(row);
+    });
 
-      const added = ws.addRow([
-        idx + 1,
-        m.drawingNo,
-        m.title,
-        m.sheetName,
-        m.sheetQty,
-        m.drawingType,
-        m.revision,
-        issueDate,
-        statusText,
-        m.issuedFor,
-        remarksCell,
-      ]);
+    let snCounter = 1;
 
-      added.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
-      added.border = {
-        top: { style: "thin" },
-        left: { style: "thin" },
-        bottom: { style: "thin" },
-        right: { style: "thin" },
-      };
+    categoryOrder.forEach((catHeader) => {
+      const bucket = categoryBuckets.get(catHeader) || [];
+      if (!bucket.length) return;
+
+      // Section header row for this category
+      const section = ws.addRow([catHeader]);
+      section.font = { bold: true };
+      section.alignment = { vertical: "middle", horizontal: "center" };
+      ws.mergeCells(`A${section.number}:N${section.number}`);
+
+      // Sort within category: by drgNo ASC, then revision ASC
+      bucket.sort((a, b) => {
+        const aDr = (a.drgNo || a.drawingNo || "").toString();
+        const bDr = (b.drgNo || b.drawingNo || "").toString();
+        const drCmp = aDr.localeCompare(bDr, undefined, { numeric: true });
+        if (drCmp !== 0) return drCmp;
+        const aRev = (a.revision || a.rev || "").toString();
+        const bRev = (b.revision || b.rev || "").toString();
+        return aRev.localeCompare(bRev, undefined, { numeric: true });
+      });
+
+      bucket.forEach((row) => {
+        const sn =
+          row.serial_no != null && row.serial_no !== 0
+            ? row.serial_no
+            : snCounter++;
+        const description =
+          row.description ||
+          row.title ||
+          row.item ||
+          row.desc ||
+          "";
+        const drawingNo = row.drgNo || row.drawingNo || "";
+        const assyQty =
+          typeof row.assy_qty === "number" ? row.assy_qty : row.assy_qty || "";
+        const rev = row.revision || row.rev || "";
+        const finish = row.finish || "";
+        const dateApproval = formatDateDdmmyy(row.date_sent_for_approval);
+        const dateFabField = formatDateDdmmyy(row.date_sent_for_fab_field);
+        const remark = row.remark || row.status || "";
+        const mod = row.mod || row.modBy || row.modeler || "";
+        const det = row.det || row.detailer || "";
+        const chk = row.chk || row.checker || "";
+        const sheetSize = row.sheet_size || row.sheetName || row.sheetSize || "";
+        const revRemark = row.rev_remark || row.revRemarks || "";
+
+        const added = ws.addRow([
+          sn,
+          description,
+          drawingNo,
+          assyQty,
+          rev,
+          finish,
+          dateApproval,
+          dateFabField,
+          remark,
+          mod,
+          det,
+          chk,
+          sheetSize,
+          revRemark,
+        ]);
+
+        added.alignment = {
+          vertical: "middle",
+          horizontal: "left",
+          wrapText: true,
+        };
+        added.border = {
+          top: { style: "thin" },
+          left: { style: "thin" },
+          bottom: { style: "thin" },
+          right: { style: "thin" },
+        };
+      });
     });
 
     const buffer = await wb.xlsx.writeBuffer();
@@ -800,113 +891,24 @@ const TransmittalForm = () => {
     });
   };
 
-  // Helper: create Submittal Log Excel (DB-backed, filtered by package/submittal) and return Blob
+  // Helper: create Submittal Log Excel and return Blob
+  // Format is aligned with the Complete Log table, but
+  // uses only the current submittal rows (no full history).
   const createSubmittalLogBlob = async (projectIdNum, pkgIdResolved) => {
-    const buildWorkbook = (mappedRows = []) => {
-      const wb = new ExcelJS.Workbook();
-      const ws = wb.addWorksheet("Drawing Submittal Log");
-
-      ws.columns = [
-        { key: "sno", width: 6 },
-        { key: "drawingNo", width: 22 },
-        { key: "title", width: 36 },
-        { key: "sheetName", width: 22 },
-        { key: "sheetQty", width: 10 },
-        { key: "drawingType", width: 16 },
-        { key: "revision", width: 10 },
-        { key: "issueDate", width: 16 },
-        { key: "status", width: 14 },
-        { key: "issuedFor", width: 18 },
-        { key: "remarks", width: 24 },
-      ];
-
-      const headerRow = ws.addRow([
-        "S.No",
-        "Drawing No",
-        "Sheet Title",
-        "Sheet Name",
-        "Sheet Qty",
-        "Drawing Type",
-        "Revision",
-        "Issue Date",
-        "Status",
-        "Issued For",
-        "Remarks",
-      ]);
-      headerRow.font = { bold: true };
-      headerRow.alignment = { vertical: "middle", horizontal: "center" };
-
-      const normalizeIssueDate = (row) => {
-        let metadata = row?.metadata;
-        let meta = row?.meta;
-        try {
-          if (typeof metadata === "string") metadata = JSON.parse(metadata);
-        } catch {}
-        try {
-          if (typeof meta === "string") meta = JSON.parse(meta);
-        } catch {}
-        let v =
-          row?.issueDate ??
-          metadata?.issueDate ??
-          metadata?.issue_date ??
-          meta?.issueDate ??
-          meta?.issue_date ??
-          row?.createdAt;
-        try {
-          if (!v) return "";
-          if (v instanceof Date) return v.toISOString().slice(0, 10);
-          if (typeof v === "string") {
-            const iso = v.match(/\d{4}-\d{2}-\d{2}/);
-            if (iso) return iso[0];
-            const d = new Date(v);
-            if (!isNaN(d)) return d.toISOString().slice(0, 10);
-            return v;
-          }
-        } catch {}
-        return "";
-      };
-
-      mappedRows.forEach((m, idx) => {
-        const rawRow = m.raw || m;
-        const issueDate = normalizeIssueDate(rawRow);
-        const statusText = (m.status || "").toString();
-
-        const added = ws.addRow([
-          idx + 1,
-          m.drawingNo,
-          m.title,
-          m.sheetName,
-          m.sheetQty,
-          m.drawingType,
-          m.revision,
-          issueDate,
-          statusText,
-          m.issuedFor,
-          m.remarks,
-        ]);
-
-        added.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
-        added.border = {
-          top: { style: "thin" },
-          left: { style: "thin" },
-          bottom: { style: "thin" },
-          right: { style: "thin" },
-        };
-      });
-
-      return wb;
-    };
-
     // If we don't have a valid projectId, still return an empty sheet
     if (!projectIdNum) {
-      const wb = buildWorkbook([]);
+      const wb = new ExcelJS.Workbook();
+      wb.addWorksheet("Drawing Submittal Log");
       const buffer = await wb.xlsx.writeBuffer();
       return new Blob([buffer], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       });
     }
 
-    let rows = [];
+    // Build submittal-source rows using the same rules as Complete Log:
+    //  - DB rows filtered by projectId+packageId
+    //  - PLUS current on-screen tableDrawings
+    let dbRows = [];
     try {
       const qp = new URLSearchParams({
         projectId: String(projectIdNum),
@@ -917,45 +919,242 @@ const TransmittalForm = () => {
         cache: "no-store",
       });
       if (res.ok) {
-        rows = (await res.json()) || [];
+        const raw = (await res.json()) || [];
+        if (Array.isArray(raw)) dbRows = raw;
       }
     } catch (e) {
       console.error("Failed to fetch drawings for Submittal Log", e);
     }
 
-    let sourceRows = [];
-    if (Array.isArray(rows) && rows.length > 0) {
-      sourceRows = rows;
-    } else {
-      // Fallback: use current on-screen table so Submittal Log isn't empty
-      sourceRows = (tableDrawings || []).map((d) => ({
-        drgNo: d.drawingNo,
-        title: d.desc,
-        sheet_name: d.sheetSize,
-        assy_qty: d.itemQty,
+    const drawingMetaMap = new Map();
+    (storeDrawings || []).forEach((src) => {
+      const dr = String(src.drgNo || src.drawingNo || "").trim();
+      const rv = String(src.rev || src.revision || "").trim();
+      if (!dr) return;
+      const key = `${dr}::${rv}`;
+      drawingMetaMap.set(key, src);
+    });
+
+    const uiRows = (tableDrawings || []).map((d) => {
+      const dr = String(d.drawingNo || d.drgNo || "").trim();
+      const rv = String(d.rev || "").trim();
+      const key = `${dr}::${rv}`;
+      const src = drawingMetaMap.get(key) || {};
+
+      return {
+        drgNo: dr,
+        description: src.description || src.item || d.desc || "",
+        assy_qty:
+          typeof src.assy_qty === "number"
+            ? src.assy_qty
+            : d.itemQty ?? src.assy_qty ?? null,
         category: d.category,
-        revision: d.rev,
-        issueDate:
-          d.dateSentForApproval || d.dateSentForFab || new Date().toISOString(),
-        status: d.void ? "VOID" : "",
-        remark: d.remark,
-      }));
+        revision: rv,
+        date_sent_for_approval:
+          src.date_sent_for_approval || d.dateSentForApproval || null,
+        date_sent_for_fab_field:
+          src.date_sent_for_fab_field || d.dateSentForFab || null,
+        remark: src.remark || src.status || d.remark || "",
+        mod: src.mod || src.modBy || src.modeler || "",
+        det: src.det || src.detailer || d.detailer || "",
+        chk: src.chk || src.checker || d.checker || "",
+        sheet_size: src.sheet_size || src.sheetSize || d.sheetSize || "",
+        rev_remark: src.rev_remark || src.revRemarks || "",
+      };
+    });
+
+    const submittalRows = [...dbRows, ...uiRows];
+
+    // Fetch Project for top header block (reuse Complete Log header style)
+    let project = null;
+    try {
+      if (projectIdNum) {
+        const resProj = await fetch("/api/projects", { cache: "no-store" });
+        if (resProj.ok) {
+          const list = await resProj.json();
+          if (Array.isArray(list)) {
+            const pid = Number(projectIdNum);
+            project = list.find((p) => Number(p.id) === pid) || null;
+          }
+        }
+      }
+    } catch (e) {
+      console.error("Failed to fetch project for Submittal Log header", e);
     }
 
-    const mapped = sourceRows
-      .map(mapProjectDrawing)
-      .filter(Boolean)
+    const formatDateDdmmyy = (value) => {
+      if (!value) return "";
+      let d = null;
+      if (value instanceof Date) {
+        d = value;
+      } else if (typeof value === "string") {
+        const parsed = new Date(value);
+        if (!isNaN(parsed)) d = parsed;
+      }
+      if (!d) return "";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const months = [
+        "JAN",
+        "FEB",
+        "MAR",
+        "APR",
+        "MAY",
+        "JUN",
+        "JUL",
+        "AUG",
+        "SEP",
+        "OCT",
+        "NOV",
+        "DEC",
+      ];
+      const mmm = months[d.getMonth()] || "";
+      const yy = String(d.getFullYear()).slice(-2);
+      return `${dd}-${mmm}-${yy}`;
+    };
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Drawing Submittal Log");
+
+    // Top header block from Project (before table) – same layout as Complete Log
+    const projectTitle =
+      project?.name || project?.description || project?.projectNo || "";
+    const fabricatorName =
+      project?.jobName || project?.client?.name || project?.clientName || "";
+    const fabricatorJobNo =
+      project?.projectNo ||
+      project?.ClientprojectNo ||
+      project?.clientProjectNo ||
+      "";
+    const fabricatorCoordinator =
+      project?.clientPM?.name || project?.clientPm?.name || "";
+    const solTeamLeader =
+      project?.solTL?.name || project?.teamLeader || project?.teamLead || "";
+    const solJobNo = project?.solProjectNo || project?.solJobNo || "";
+
+    const headerLines = [
+      projectTitle || "",
+      `FABRICATOR NAME : ${fabricatorName || ""}`,
+      `FABRICATOR JOB NO : ${fabricatorJobNo || ""}`,
+      `FABRICATOR CO-ORDINATOR : ${fabricatorCoordinator || ""}`,
+      `SOL TEAM Leader : ${solTeamLeader || ""}`,
+      `SOL JOB NO : ${solJobNo || ""}`,
+    ];
+
+    headerLines.forEach((text) => {
+      const row = ws.addRow([text]);
+      row.font = { bold: true };
+      row.alignment = { vertical: "middle", horizontal: "center" };
+      ws.mergeCells(`A${row.number}:N${row.number}`);
+    });
+
+    // Blank row between header block and table
+    ws.addRow([]);
+
+    // Columns and header: aligned with Complete Log table
+    ws.columns = [
+      { key: "sn", width: 6 },
+      { key: "description", width: 36 },
+      { key: "drawingNo", width: 22 },
+      { key: "assyQty", width: 10 },
+      { key: "rev", width: 8 },
+      { key: "finish", width: 16 },
+      { key: "dateSentForApproval", width: 18 },
+      { key: "dateSentForFabField", width: 18 },
+      { key: "remark", width: 24 },
+      { key: "mod", width: 10 },
+      { key: "det", width: 10 },
+      { key: "chk", width: 10 },
+      { key: "sheetSize", width: 12 },
+      { key: "revRemark", width: 18 },
+    ];
+
+    const headerRow = ws.addRow([
+      "S.N",
+      "Description",
+      "Drawing No",
+      "ASS'Y Qty",
+      "Rev",
+      "Finish",
+      "Date Sent for Approval",
+      "Date Sent for Fab/Field",
+      "Remark",
+      "MOD",
+      "DET",
+      "CHK",
+      "Sheet Size",
+      "Rev Remark",
+    ]);
+    headerRow.font = { bold: true };
+    headerRow.alignment = { vertical: "middle", horizontal: "center" };
+
+    // For Submittal Log, we don't include old history: only current
+    // submittalRows are written, in drawing/revision order.
+    submittalRows
+      .slice()
       .sort((a, b) => {
-        const dn = String(a.drawingNo || "").localeCompare(
-          String(b.drawingNo || "")
-        );
-        if (dn !== 0) return dn;
-        return String(a.revision || "").localeCompare(
-          String(b.revision || "")
-        );
+        const aDr = (a.drgNo || a.drawingNo || "").toString();
+        const bDr = (b.drgNo || b.drawingNo || "").toString();
+        const drCmp = aDr.localeCompare(bDr, undefined, { numeric: true });
+        if (drCmp !== 0) return drCmp;
+        const aRev = (a.revision || a.rev || "").toString();
+        const bRev = (b.revision || b.rev || "").toString();
+        return aRev.localeCompare(bRev, undefined, { numeric: true });
+      })
+      .forEach((row, idx) => {
+        const sn =
+          row.serial_no != null && row.serial_no !== 0
+            ? row.serial_no
+            : idx + 1;
+        const description =
+          row.description ||
+          row.title ||
+          row.item ||
+          row.desc ||
+          "";
+        const drawingNo = row.drgNo || row.drawingNo || "";
+        const assyQty =
+          typeof row.assy_qty === "number" ? row.assy_qty : row.assy_qty || "";
+        const rev = row.revision || row.rev || "";
+        const finish = row.finish || "";
+        const dateApproval = formatDateDdmmyy(row.date_sent_for_approval);
+        const dateFabField = formatDateDdmmyy(row.date_sent_for_fab_field);
+        const remark = row.remark || row.status || "";
+        const mod = row.mod || row.modBy || row.modeler || "";
+        const det = row.det || row.detailer || row.detailer_name || "";
+        const chk = row.chk || row.checker || "";
+        const sheetSize = row.sheet_size || row.sheetName || row.sheetSize || "";
+        const revRemark = row.rev_remark || row.revRemarks || "";
+
+        const added = ws.addRow([
+          sn,
+          description,
+          drawingNo,
+          assyQty,
+          rev,
+          finish,
+          dateApproval,
+          dateFabField,
+          remark,
+          mod,
+          det,
+          chk,
+          sheetSize,
+          revRemark,
+        ]);
+
+        added.alignment = {
+          vertical: "middle",
+          horizontal: "left",
+          wrapText: true,
+        };
+        added.border = {
+          top: { style: "thin" },
+          left: { style: "thin" },
+          bottom: { style: "thin" },
+          right: { style: "thin" },
+        };
       });
 
-    const wb = buildWorkbook(mapped);
     const buffer = await wb.xlsx.writeBuffer();
     return new Blob([buffer], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1040,7 +1239,7 @@ const TransmittalForm = () => {
     const solProjectNo = solJobNoRef.current?.value || "";
     const fabricatorName = fabricatorNameRef.current?.value || "";
     const solTeamLeader = teamLeaderRef.current?.value || "";
-    const zipName = zipNameRef.current?.value || "";
+    const zipName = zipNameRef.current?.value || storeZipName || "";
 
     // --- Calculate revision-based COUNTS for "WE ARE SENDING YOU" section ---
     let newItemForApprovalQty = 0;
@@ -1083,6 +1282,7 @@ const TransmittalForm = () => {
     const solEmail = solTlEmail || "";
     const transmittalNoSafe = transmittalName || zipName || "";
     const sequenceNoSafe =
+      sequenceNo ||
       selectedPackageName ||
       (selectedPackageId != null ? String(selectedPackageId) : "");
 
@@ -1491,7 +1691,7 @@ const TransmittalForm = () => {
   };
   // Publish: upsert to DB and upload the ZIP to storage
   const handlePublish = async () => {
-    const zipName = zipNameRef.current?.value || "";
+    const zipName = zipNameRef.current?.value || storeZipName || "";
 
     try {
       setUploadProgress(0);
@@ -1577,6 +1777,17 @@ const TransmittalForm = () => {
         return { normDr, normCat, key: `${normDr}::${normCat}` };
       };
 
+      // Build lookup from original parsed drawings (storeDrawings) to pull
+      // extended Excel metadata (description, finish, MOD/DET/CHK, sheet size, rev remarks, etc.)
+      const drawingMetaMap = new Map();
+      (storeDrawings || []).forEach((src) => {
+        const dr = String(src.drgNo || src.drawingNo || "").trim();
+        const rv = String(src.rev || src.revision || "").trim();
+        if (!dr) return;
+        const key = `${dr}::${rv}`;
+        drawingMetaMap.set(key, src);
+      });
+
       // Build entries for upsert from the on-screen table (ALL rows, not only with attachments)
       const entriesToUpsert = (tableDrawings || [])
         .map((d) => {
@@ -1589,6 +1800,12 @@ const TransmittalForm = () => {
           const categoryForMatch = normalizeCategory(rawCategory || "");
           const { normDr } = normalizeDrawingKey(drgNo, categoryForMatch);
           const drawingToSend = drgNo; // keep original; DB will upsert on (project, drawing, category)
+
+          const drKey = String(drawingToSend || "").trim();
+          const rvKey = String(d.rev || "").trim();
+          const metaKey = `${drKey}::${rvKey}`;
+          const src = drawingMetaMap.get(metaKey) || {};
+
           return {
             drgNo: drawingToSend,
             category: rawCategory,
@@ -1597,6 +1814,23 @@ const TransmittalForm = () => {
               .map((f) => f.name || f.file?.name || "")
               .filter(Boolean),
             issueDate: new Date().toISOString().slice(0, 10),
+            // Extended metadata from parsed Excel / UI
+            description: src.description || src.item || d.desc || "",
+            assy_qty:
+              typeof src.assy_qty === "number"
+                ? src.assy_qty
+                : d.itemQty ?? src.assy_qty ?? null,
+            finish: src.finish || "",
+            date_sent_for_approval:
+              src.date_sent_for_approval || d.dateSentForApproval || null,
+            date_sent_for_fab_field:
+              src.date_sent_for_fab_field || d.dateSentForFab || null,
+            remark: src.remark || src.status || d.remark || "",
+            mod: src.mod || src.modBy || src.modeler || "",
+            det: src.det || src.detailer || d.detailer || "",
+            chk: src.chk || src.checker || d.checker || "",
+            sheet_size: src.sheet_size || src.sheetSize || d.sheetSize || "",
+            rev_remark: src.rev_remark || src.revRemarks || "",
           };
         })
         .filter((e) => e.drgNo);
@@ -1750,6 +1984,7 @@ const TransmittalForm = () => {
       const solEmail = solTlEmail || "";
       const transmittalNoSafe = transmittalName || zipName || "";
       const sequenceNoSafe =
+        sequenceNo ||
         selectedPackageName ||
         (selectedPackageId != null ? String(selectedPackageId) : "");
 
@@ -1766,7 +2001,7 @@ const TransmittalForm = () => {
       y += LINE_GAP + 1;
       doc.text("C 56A/27, Sec-62, Noida-201307", LEFT_X, y);
       y += LINE_GAP;
-      doc.text("Tel:+911202403056 | www.structuresonline.net", LEFT_X, y);
+      doc.text("Tel:+911202400356 | www.structuresonline.net", LEFT_X, y);
       y += LINE_GAP;
       doc.text("E-mail:", LABEL_X, y);
       doc.text(solEmail || "", VALUE_X, y);
