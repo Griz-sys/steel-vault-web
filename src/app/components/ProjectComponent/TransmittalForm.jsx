@@ -1299,7 +1299,7 @@ const TransmittalForm = () => {
     y += LINE_GAP + 1;
     doc.text("C 56A/27, Sec-62, Noida-201307", LEFT_X, y);
     y += LINE_GAP;
-    doc.text("Tel:+911202403056 | www.structuresonline.net", LEFT_X, y);
+    doc.text("Tel:+911202400356 | www.structuresonline.net", LEFT_X, y);
     y += LINE_GAP;
     // E-mail label and value aligned to VALUE_X
     doc.text("E-mail:", LABEL_X, y);

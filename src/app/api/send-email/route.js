@@ -4,10 +4,13 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import sgMail from '@sendgrid/mail';
 
 export async function POST(req) {
   try {
+    // Dynamically import SendGrid mailer inside the handler so it only
+    // loads in the Node.js runtime and is not evaluated during build.
+    const sgMail = (await import('@sendgrid/mail')).default;
+
     const body = await req.json();
     const {
       to,
@@ -113,8 +116,6 @@ export async function POST(req) {
       const templateText =
         `Following drawings have been published against Project ${safeProjectName}` +
         ` by ${safeSenderName} for client ${safeClientName}.` +
-        `\n\n` +
-        `Please find the attached revised fabrication drawings of ${safeSubmittalTitle} for your use.` +
         `\n\n` +
         `Download attachments, click here:\n${downloadLink}` +
         `\n\n` +

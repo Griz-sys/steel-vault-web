@@ -213,6 +213,7 @@ const FolderStructure = () => {
                   <option value="epm">epm</option>
                   <option value="enc">enc</option>
                   <option value="txt">txt</option>
+                  <option value="calc">txt</option>
                 </select>
 
                 <label>Electronic Name</label>
