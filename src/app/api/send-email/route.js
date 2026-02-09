@@ -143,13 +143,8 @@ export async function POST(req) {
 </p>
 
 <p>
-  Please find the attached revised fabrication drawings of
-  <b>${escapedTitle}</b> for your use.
-</p>
-
-<p>
   <a href="${escapedLink}" target="_blank" rel="noopener noreferrer">
-    Download attachments, click here
+    Download attachment
   </a>
 </p>
 
