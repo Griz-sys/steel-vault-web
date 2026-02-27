@@ -456,7 +456,7 @@ export default function DocumentLogPage() {
           ) : (
             <>
             
-              Downlaod Complete Log
+              Download Complete Log
             </>
           )}
         </button>
