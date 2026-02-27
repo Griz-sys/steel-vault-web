@@ -1,0 +1,425 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import ExcelJS from "exceljs";
+import { saveAs } from "file-saver";
+import { useRouter, useSearchParams } from "next/navigation";
+
+const CompleteLog = () => {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const projectId = searchParams.get("projectId");
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [projectData, setProjectData] = useState(null);
+
+  // Fetch project details on mount
+  useEffect(() => {
+    const fetchProjectData = async () => {
+      if (!projectId) {
+        setError("No project ID provided");
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/projects", { cache: "no-store" });
+        if (!res.ok) throw new Error("Failed to fetch projects");
+        const projects = await res.json();
+        const project = projects.find((p) => String(p.id) === String(projectId));
+        if (!project) throw new Error("Project not found");
+        setProjectData(project);
+      } catch (err) {
+        setError(err.message || "Failed to load project data");
+        console.error(err);
+      }
+    };
+
+    fetchProjectData();
+  }, [projectId]);
+
+  // Helper: normalize category into section header labels (exact match from TransmittalForm)
+  const normalizeCategoryHeader = (rawCat) => {
+    const c = (rawCat || "").toString().trim();
+    if (!c) return "OTHER";
+    const up = c.toUpperCase();
+    // Codes
+    if (up === "G") return "ANCHOR BOLT & ERECTION DRAWINGS";
+    if (up === "M" || up === "A") return "SHOP DRAWINGS";
+    if (up === "W") return "PART DRAWINGS";
+    // Text labels
+    if (up.startsWith("SHOP") || up.startsWith("FABRICATION") || up === "S")
+      return "SHOP DRAWINGS";
+    if (
+      up.startsWith("ERECTION") ||
+      up.includes("ANCHOR BOLT") ||
+      up.includes("ERECTION DRAWING") ||
+      up === "E" ||
+      up === "GA" ||
+      up.includes("GENERAL ARRANGEMENT")
+    )
+      return "ANCHOR BOLT & ERECTION DRAWINGS";
+    if (up.includes("PART") || up.includes("COMPONENT") || up === "P")
+      return "PART DRAWINGS";
+    return "OTHER";
+  };
+
+  // Helper: format Date/ISO string as DD-MMM-YY (exact match from TransmittalForm)
+  const formatDateDdmmyy = (value) => {
+    if (!value) return "";
+    let d = null;
+    if (value instanceof Date) {
+      d = value;
+    } else if (typeof value === "string") {
+      const parsed = new Date(value);
+      if (!isNaN(parsed)) d = parsed;
+    }
+    if (!d) return "";
+    const dd = String(d.getDate()).padStart(2, "0");
+    const months = [
+      "JAN",
+      "FEB",
+      "MAR",
+      "APR",
+      "MAY",
+      "JUN",
+      "JUL",
+      "AUG",
+      "SEP",
+      "OCT",
+      "NOV",
+      "DEC",
+    ];
+    const mmm = months[d.getMonth()] || "";
+    const yy = String(d.getFullYear()).slice(-2);
+    return `${dd}-${mmm}-${yy}`;
+  };
+
+  // Main download handler
+  const handleDownloadCompleteLog = async () => {
+    if (!projectId) {
+      setError("No project ID provided");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Fetch ALL drawings for this project (all revisions)
+      const qpAll = new URLSearchParams({
+        projectId: String(projectId),
+        all: "1", // Get everything
+      });
+
+      const resAll = await fetch(
+        `/api/project-drawings?${qpAll.toString()}`,
+        {
+          cache: "no-store",
+        }
+      );
+
+      if (!resAll.ok) throw new Error("Failed to fetch drawings");
+      const rowsAll = (await resAll.json()) || [];
+
+      if (!Array.isArray(rowsAll) || rowsAll.length === 0) {
+        setError("No drawings found for this project");
+        setLoading(false);
+        return;
+      }
+
+      // Deduplicate by ProjectDrawing.id
+      const seenKeys = new Set();
+      const deduped = [];
+      rowsAll.forEach((row) => {
+        const key =
+          row.id != null ? `id:${row.id}` : `k:${row.drgNo}::${row.revision}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          deduped.push(row);
+        }
+      });
+
+      // Build Excel workbook (exact same format as createCompleteLogBlob)
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Drawing Complete Log");
+
+      // Top header block from Project (before table)
+      const projectTitle =
+        projectData?.name ||
+        projectData?.description ||
+        projectData?.projectNo ||
+        "";
+      const fabricatorName =
+        projectData?.jobName ||
+        projectData?.client?.name ||
+        projectData?.clientName ||
+        "";
+      const fabricatorJobNo =
+        projectData?.projectNo ||
+        projectData?.ClientprojectNo ||
+        projectData?.clientProjectNo ||
+        "";
+      const fabricatorCoordinator =
+        projectData?.clientPM?.name || projectData?.clientPm?.name || "";
+      const solTeamLeader =
+        projectData?.solTL?.name ||
+        projectData?.teamLeader ||
+        projectData?.teamLead ||
+        "";
+      const solJobNo = projectData?.solProjectNo || projectData?.solJobNo || "";
+
+      const headerLines = [
+        projectTitle || "",
+        `FABRICATOR NAME : ${fabricatorName || ""}`,
+        `FABRICATOR JOB NO : ${fabricatorJobNo || ""}`,
+        `FABRICATOR CO-ORDINATOR : ${fabricatorCoordinator || ""}`,
+        `SOL TEAM Leader : ${solTeamLeader || ""}`,
+        `SOL JOB NO : ${solJobNo || ""}`,
+      ];
+
+      headerLines.forEach((text) => {
+        const row = ws.addRow([text]);
+        row.font = { bold: true };
+        row.alignment = { vertical: "middle", horizontal: "center" };
+        ws.mergeCells(`A${row.number}:N${row.number}`);
+      });
+
+      // Blank row between header block and table
+      ws.addRow([]);
+
+      // Columns and header (exact match from TransmittalForm)
+      ws.columns = [
+        { key: "sn", width: 6 },
+        { key: "description", width: 36 },
+        { key: "drawingNo", width: 22 },
+        { key: "assyQty", width: 10 },
+        { key: "rev", width: 8 },
+        { key: "finish", width: 16 },
+        { key: "dateSentForApproval", width: 18 },
+        { key: "dateSentForFabField", width: 18 },
+        { key: "remark", width: 24 },
+        { key: "mod", width: 10 },
+        { key: "det", width: 10 },
+        { key: "chk", width: 10 },
+        { key: "sheetSize", width: 12 },
+        { key: "revRemark", width: 18 },
+      ];
+
+      const headerRow = ws.addRow([
+        "S.N",
+        "Description",
+        "Drawing No",
+        "ASS'Y Qty",
+        "Rev",
+        "Finish",
+        "Date Sent for Approval",
+        "Date Sent for Fab/Field",
+        "Remark",
+        "MOD",
+        "DET",
+        "CHK",
+        "Sheet Size",
+        "Rev Remark",
+      ]);
+      headerRow.font = { bold: true };
+      headerRow.alignment = { vertical: "middle", horizontal: "center" };
+
+      // Group drawings by category header, preserving category order as they appear
+      const categoryOrder = [];
+      const categoryBuckets = new Map();
+      deduped.forEach((row) => {
+        const header = normalizeCategoryHeader(row.category);
+        if (!categoryBuckets.has(header)) {
+          categoryBuckets.set(header, []);
+          categoryOrder.push(header);
+        }
+        categoryBuckets.get(header).push(row);
+      });
+
+      let snCounter = 1;
+
+      categoryOrder.forEach((catHeader) => {
+        const bucket = categoryBuckets.get(catHeader) || [];
+        if (!bucket.length) return;
+
+        // Section header row for this category
+        const section = ws.addRow([catHeader]);
+        section.font = { bold: true };
+        section.alignment = { vertical: "middle", horizontal: "center" };
+        ws.mergeCells(`A${section.number}:N${section.number}`);
+
+        // Sort within category: by drgNo ASC, then revision ASC
+        bucket.sort((a, b) => {
+          const aDr = (a.drgNo || a.drawingNo || "").toString();
+          const bDr = (b.drgNo || b.drawingNo || "").toString();
+          const drCmp = aDr.localeCompare(bDr, undefined, { numeric: true });
+          if (drCmp !== 0) return drCmp;
+          const aRev = (a.revision || a.rev || "").toString();
+          const bRev = (b.revision || b.rev || "").toString();
+          return aRev.localeCompare(bRev, undefined, { numeric: true });
+        });
+
+        bucket.forEach((row) => {
+          const sn =
+            row.serial_no != null && row.serial_no !== 0
+              ? row.serial_no
+              : snCounter++;
+          const description =
+            row.description ||
+            row.title ||
+            row.item ||
+            row.desc ||
+            "";
+          const drawingNo = row.drgNo || row.drawingNo || "";
+          const assyQty =
+            typeof row.assy_qty === "number" ? row.assy_qty : row.assy_qty || "";
+          const rev = row.revision || row.rev || "";
+          const finish = row.finish || "";
+          const dateApproval = formatDateDdmmyy(row.date_sent_for_approval);
+          const dateFabField = formatDateDdmmyy(row.date_sent_for_fab_field);
+          const remark = row.remark || row.status || "";
+          const mod = row.mod || row.modBy || row.modeler || "";
+          const det = row.det || row.detailer || "";
+          const chk = row.chk || row.checker || "";
+          const sheetSize = row.sheet_size || row.sheetName || row.sheetSize || "";
+          const revRemark = row.rev_remark || row.revRemarks || "";
+
+          const added = ws.addRow([
+            sn,
+            description,
+            drawingNo,
+            assyQty,
+            rev,
+            finish,
+            dateApproval,
+            dateFabField,
+            remark,
+            mod,
+            det,
+            chk,
+            sheetSize,
+            revRemark,
+          ]);
+
+          added.alignment = {
+            vertical: "middle",
+            horizontal: "left",
+            wrapText: true,
+          };
+          added.border = {
+            top: { style: "thin" },
+            left: { style: "thin" },
+            bottom: { style: "thin" },
+            right: { style: "thin" },
+          };
+        });
+      });
+
+      // Generate and download Excel
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const projectNameSafe = (
+        projectData?.name ||
+        projectData?.projectNo ||
+        "Project"
+      )
+        .replace(/[<>:"/\\|?*\u0000-\u001F]/g, "")
+        .trim()
+        .replace(/\s+/g, " ");
+
+      const fileName = `${dateStr}_${projectNameSafe}_Complete_Log.xlsx`;
+      saveAs(blob, fileName);
+
+      setLoading(false);
+    } catch (err) {
+      setError(err.message || "Failed to generate Complete Log");
+      console.error(err);
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="p-6">
+      <div className="flex items-center justify-between mb-6">
+        <h2 className="text-2xl font-bold">
+          {projectData?.name || projectData?.projectNo || "Project Complete Log"}
+        </h2>
+        <button
+          onClick={handleDownloadCompleteLog}
+          disabled={loading || !projectId}
+          className="bg-teal-800 hover:bg-teal-900 text-white px-6 py-2 rounded text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+        >
+          {loading ? (
+            <>
+              <span className="animate-spin">⏳</span>
+              Generating...
+            </>
+          ) : (
+            <>
+              <span>📥</span>
+              Download Complete Log
+            </>
+          )}
+        </button>
+      </div>
+
+      {error && (
+        <div className="mb-4 p-4 bg-red-100 border border-red-400 text-red-700 rounded">
+          {error}
+        </div>
+      )}
+
+      {projectData && (
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4 bg-gray-50 p-4 rounded mb-6 text-sm">
+          <div>
+            <span className="text-gray-600 font-semibold">Project Name:</span>
+            <p className="text-gray-800">{projectData.name || "-"}</p>
+          </div>
+          <div>
+            <span className="text-gray-600 font-semibold">Project No:</span>
+            <p className="text-gray-800">{projectData.projectNo || "-"}</p>
+          </div>
+          <div>
+            <span className="text-gray-600 font-semibold">SOL Project No:</span>
+            <p className="text-gray-800">{projectData.solProjectNo || "-"}</p>
+          </div>
+          <div>
+            <span className="text-gray-600 font-semibold">Fabricator:</span>
+            <p className="text-gray-800">
+              {projectData.client?.name || projectData.clientName || "-"}
+            </p>
+          </div>
+          <div>
+            <span className="text-gray-600 font-semibold">Team Leader:</span>
+            <p className="text-gray-800">
+              {projectData.solTL?.name || projectData.teamLeader || "-"}
+            </p>
+          </div>
+          <div>
+            <span className="text-gray-600 font-semibold">Client PM:</span>
+            <p className="text-gray-800">
+              {projectData.clientPM?.name || projectData.clientPm?.name || "-"}
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="p-4 bg-blue-50 border border-blue-200 rounded text-sm text-blue-700">
+        <p className="font-semibold mb-2">ℹ️ What is Complete Log?</p>
+        <p>
+          The Complete Log contains every single revision of all drawings for
+          this project. It includes the entire history grouped by drawing type
+          (Anchor Bolt & Erection Drawings, Shop Drawings, Part Drawings), with
+          all revisions sorted chronologically.
+        </p>
+      </div>
+    </div>
+  );
+};
+
+export default CompleteLog;
