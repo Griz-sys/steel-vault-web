@@ -48,13 +48,15 @@ export default function Dashboard() {
         }
 
         // Map projectId -> latest uploadedAt date
+        // Include logs with or without projectId (e.g., ADMIN_UPLOAD logs)
         const map = {};
         (Array.isArray(docLogs) ? docLogs : []).forEach(log => {
-          if (log.projectId) {
-            const prev = map[log.projectId];
+          const projId = log.projectId;
+          if (projId) {
+            const prev = map[projId];
             const currDate = log.uploadedAt ? new Date(log.uploadedAt) : null;
             if (currDate && (!prev || currDate > prev)) {
-              map[log.projectId] = currDate;
+              map[projId] = currDate;
             }
           }
         });

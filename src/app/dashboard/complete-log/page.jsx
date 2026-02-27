@@ -361,7 +361,7 @@ const CompleteLog = () => {
             </>
           ) : (
             <>
-              <span>📥</span>
+             
               Download Complete Log
             </>
           )}

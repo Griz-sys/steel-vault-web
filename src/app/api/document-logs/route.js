@@ -45,12 +45,20 @@ export async function GET(req) {
         where = { project: { solTLId: user.id } };
       }
     } else {
-      // Default behavior: admin sees all; non-admin by clientId
-      where = isAdmin ? {} : { clientId: user.clientId ?? undefined };
+      // Default behavior: admin sees all; employees and clients by clientId
+      // But ADMIN_UPLOAD logs are visible to admin and employees regardless
+      if (isAdmin) {
+        where = {};
+      } else if (isClient) {
+        where = { clientId: user.clientId ?? undefined };
+      } else {
+        // Employee: show all logs including ADMIN_UPLOAD, regardless of clientId
+        where = {};
+      }
     }
 
     // For client users, hide admin uploads from the document log
-    if (!isAdmin && isClient) {
+    if (isClient && !isAdmin) {
       where = {
         ...where,
         logType: { not: 'ADMIN_UPLOAD' },

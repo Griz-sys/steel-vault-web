@@ -257,11 +257,7 @@ const handleNextClick = () => {
             value={projectNo}
           // onUpdate={() => handleUpdate('Project No.')} // Assuming handleUpdate is defined elsewhere or this is a placeholder
           />
-          <ReadOnlyUpdateField
-            label="Client Name. :"
-            value="Clint Darnell" // Hardcoded, assuming this is correct
-          // onUpdate={() => handleUpdate('Client Name')}
-          />
+          
 
           {/* Sequence No and Submittal Item Name */}
           <div className="grid grid-cols-1 gap-4">

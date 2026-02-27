@@ -173,6 +173,35 @@ export async function buildZipFromStructure(rootZip, rawStructure, files) {
     };
   };
 
+  // Helper: Check if a node (and its subtree) will have any matching files
+  const hasMatchingFiles = (nodes) => {
+    if (!Array.isArray(nodes) || !nodes.length) return false;
+
+    for (const node of nodes) {
+      if (!node || !node.type) continue;
+
+      if (node.type === "folder" || node.type === "zip") {
+        // Recursively check children
+        if (hasMatchingFiles(node.children || [])) return true;
+      } else if (node.type === "file") {
+        const rule = buildRuleFromNode(node);
+
+        // Check if any file matches this rule
+        for (let i = 0; i < allFiles.length; i += 1) {
+          if (usedIndices.has(i)) continue;
+          const f = allFiles[i];
+          if (!f || !f.file) continue;
+
+          if (matchFile(rule, f)) {
+            return true;
+          }
+        }
+      }
+    }
+
+    return false;
+  };
+
   const walk = async (parentZip, nodes) => {
     if (!Array.isArray(nodes) || !nodes.length) return;
 
@@ -180,15 +209,25 @@ export async function buildZipFromStructure(rootZip, rawStructure, files) {
       if (!node || !node.type) continue;
 
       if (node.type === "folder") {
-        const folderName = (node.name || "Folder").toString().trim() || "Folder";
-        const folder = parentZip.folder(folderName);
-        await walk(folder, node.children || []);
+        // Only create folder if it or its children have matching files
+        if (hasMatchingFiles(node.children || [])) {
+          const folderName = (node.name || "Folder").toString().trim() || "Folder";
+          const folder = parentZip.folder(folderName);
+          await walk(folder, node.children || []);
+        }
       } else if (node.type === "zip") {
-        const nestedZip = new JSZip();
-        await walk(nestedZip, node.children || []);
-        const zipName = ((node.name || "Archive").toString().trim() || "Archive") + ".zip";
-        const content = await nestedZip.generateAsync({ type: "blob" });
-        parentZip.file(zipName, content);
+        // Only create nested zip if it or its children have matching files
+        if (hasMatchingFiles(node.children || [])) {
+          const nestedZip = new JSZip();
+          await walk(nestedZip, node.children || []);
+          
+          // Only add the zip if it has content
+          if (Object.keys(nestedZip.files).length > 0) {
+            const zipName = ((node.name || "Archive").toString().trim() || "Archive") + ".zip";
+            const content = await nestedZip.generateAsync({ type: "blob" });
+            parentZip.file(zipName, content);
+          }
+        }
       } else if (node.type === "file") {
         const rule = buildRuleFromNode(node);
 

@@ -39,16 +39,16 @@ export default function AdminProjectsPage() {
       : false;
     if (currentUser && !isAdmin && (looksLikeTL || hasAssignment)) {
       list = list.filter(
-        (p: any) => Number(p?.solTLId) === Number(currentUser.id)
+        (p: any) => Number(p?.solTLId) === Number(currentUser.id),
       );
     }
     if (clientFilter)
       list = list.filter(
-        (p: any) => String(p.clientId) === String(clientFilter)
+        (p: any) => String(p.clientId) === String(clientFilter),
       );
     if (search)
       list = list.filter((p: any) =>
-        (p.name ?? "").toLowerCase().includes(search.toLowerCase())
+        (p.name ?? "").toLowerCase().includes(search.toLowerCase()),
       );
     return list;
   }, [projects, clientFilter, search]);
@@ -218,25 +218,38 @@ function PackagesPanel({
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <div className="text-xs text-gray-400">{pkg.tentativedate ?? ""}</div>
+                  <div className="text-xs text-gray-400">
+                    {pkg.tentativedate ?? ""}
+                  </div>
                   <button
                     type="button"
                     className="text-sm px-2 py-1 rounded bg-red-600 text-white hover:bg-red-700"
                     onClick={async () => {
-                      if (!confirm(`Delete package ${pkg.name || pkg.packagenumber || pkg.id}? This will fail if drawings are linked.`)) return;
+                      if (
+                        !confirm(
+                          `Delete package ${pkg.name || pkg.packagenumber || pkg.id}? This will fail if drawings are linked.`,
+                        )
+                      )
+                        return;
                       try {
-                        const r = await fetch(`/api/project-packages?id=${pkg.id}`, { method: 'DELETE' });
+                        const r = await fetch(
+                          `/api/project-packages?id=${pkg.id}`,
+                          { method: "DELETE" },
+                        );
                         const data = await r.json().catch(() => null);
-                        if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+                        if (!r.ok)
+                          throw new Error(
+                            data?.error || `Request failed (${r.status})`,
+                          );
                         await mutate();
                         onChanged();
-                        alert('Package deleted');
+                        alert("Package deleted");
                       } catch (e) {
-                        alert('Delete failed: ' + (e?.message || e));
+                        alert("Delete failed: " + (e?.message || e));
                       }
                     }}
                     title="Delete package"
-                    />
+                  />
                 </div>
               </div>
             ))}
@@ -354,33 +367,7 @@ function AddPackageModal({
               className="w-full px-3 py-2 border rounded"
             />
           </div>
-          <div>
-            <label className="block text-xs text-gray-600 mb-1">
-              Tentative Date
-            </label>
-            <input
-              type="date"
-              value={tentativedate}
-              onChange={(e) => setTentativedate(e.target.value)}
-              className="w-full px-3 py-2 border rounded"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-gray-600 mb-1">Status</label>
-            <input
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-              className="w-full px-3 py-2 border rounded"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-gray-600 mb-1">Notes</label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3 py-2 border rounded h-24"
-            />
-          </div>
+
           <div className="flex justify-end gap-2">
             <button
               type="button"

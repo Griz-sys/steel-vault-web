@@ -2686,9 +2686,7 @@ const TransmittalForm = () => {
         >
           {isPublishing ? "Publishing..." : "Publish"}
         </button>
-        <button className="bg-teal-800 text-white px-4 py-2 rounded text-sm hover:bg-teal-900">
-          Save
-        </button>
+        
         <button
           className="bg-teal-800 text-white px-4 py-2 rounded text-sm hover:bg-teal-900 disabled:opacity-50 disabled:cursor-not-allowed"
           onClick={handleDownload}
