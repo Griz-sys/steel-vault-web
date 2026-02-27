@@ -33,12 +33,13 @@ export default function DocumentLogPage() {
             const isOperationalLogType = logType === 'EXCEL_PARSE' || logType === 'DRAWING_PUBLISH';
             if (isExcelOrLogExt || isOperationalLogType) return false;
 
-            // Keep main transmittal files, employee uploads, and client uploads
+            // Keep main transmittal files, employee uploads, admin uploads, and client uploads
             const isTransmittalType = logType === 'TRANSMITTAL' || logType === 'TRANSMITTAL_ZIP';
             const isTransmittalPath = pathLower.includes('/transmittals/');
             const isEmployeeUpload = logType === 'EMPLOYEE_UPLOAD' || logType === 'NAVIGATE_EXISTING';
+            const isAdminUpload = logType === 'ADMIN_UPLOAD';
             const isClientUpload = logType === 'CLIENT_UPLOAD';
-            return isTransmittalType || isTransmittalPath || isEmployeeUpload || isClientUpload;
+            return isTransmittalType || isTransmittalPath || isEmployeeUpload || isAdminUpload || isClientUpload;
           })
           .map((log) => {
             let submittal = log.submittal ?? log.submittalName;

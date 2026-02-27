@@ -71,7 +71,48 @@ const TransmittalForm = () => {
   const LINE_GAP = 14;
 
   // Date logic from HybridPublishDrawings
-  const today = new Date().toISOString().slice(0, 10);
+  // Helper: format date as mm-dd-yyyy
+  const formatToMmDdYyyy = (date = new Date()) => {
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+    const yyyy = date.getFullYear();
+    return `${mm}-${dd}-${yyyy}`;
+  };
+  const normalizeToMmDdYyyy = (value) => {
+    if (!value) return "";
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      return formatToMmDdYyyy(value);
+    }
+
+    const raw = String(value).trim();
+    if (!raw) return "";
+
+    const ymd = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (ymd) {
+      const [, yyyy, mm, dd] = ymd;
+      return `${mm.padStart(2, "0")}-${dd.padStart(2, "0")}-${yyyy}`;
+    }
+
+    const dmyOrMdy = raw.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+    if (dmyOrMdy) {
+      const first = Number(dmyOrMdy[1]);
+      const second = Number(dmyOrMdy[2]);
+      const yyyy = dmyOrMdy[3];
+
+      // If clearly DD-MM-YYYY (e.g., 27-02-2026), swap to MM-DD-YYYY.
+      if (first > 12 && second <= 12) {
+        return `${String(second).padStart(2, "0")}-${String(first).padStart(2, "0")}-${yyyy}`;
+      }
+
+      // Otherwise keep as MM-DD-YYYY.
+      return `${String(first).padStart(2, "0")}-${String(second).padStart(2, "0")}-${yyyy}`;
+    }
+
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) return formatToMmDdYyyy(parsed);
+    return raw;
+  };
+  const today = formatToMmDdYyyy();
 
   // --- Filename helpers (DDMMYY_ProjectName_Suffix) ---
   const getDateStr = () => {
@@ -282,11 +323,11 @@ const TransmittalForm = () => {
       rev: rev,
       dateSentForApproval: isAlphaRev
         ? today
-        : d.approvalDate || d.dateSentForApproval || "",
-      dateReceivedBFA: d.bfaDate || "",
+        : normalizeToMmDdYyyy(d.approvalDate || d.dateSentForApproval || ""),
+      dateReceivedBFA: normalizeToMmDdYyyy(d.bfaDate || ""),
       dateSentForFab: isNumericRev
         ? today
-        : d.fabDate || d.dateSentForFab || "",
+        : normalizeToMmDdYyyy(d.fabDate || d.dateSentForFab || ""),
       remark: d.remark || (d.void ? "For Approval [VOID]" : "For Approval"),
       void: d.void || false,
       detailer: d.detailer || "AHE",
@@ -1620,7 +1661,7 @@ const TransmittalForm = () => {
           fileNames: (d.attachedPdfs || [])
             .map((f) => f?.name || f?.file?.name || "")
             .filter(Boolean),
-          issueDate: new Date().toISOString().slice(0, 10),
+          issueDate: formatToMmDdYyyy(),
         }))
         .filter((e) => e.drgNo);
 
@@ -1813,7 +1854,7 @@ const TransmittalForm = () => {
             fileNames: (d.attachedPdfs || [])
               .map((f) => f.name || f.file?.name || "")
               .filter(Boolean),
-            issueDate: new Date().toISOString().slice(0, 10),
+            issueDate: formatToMmDdYyyy(),
             // Extended metadata from parsed Excel / UI
             description: src.description || src.item || d.desc || "",
             assy_qty:

@@ -4,7 +4,7 @@ import { uploadToGCSBackgroundJob } from '@/lib/uploadToGCS';
 import { useSession } from 'next-auth/react';
 import useSWR from 'swr';
 
-export default function FileTransferPanel({ logType = undefined }) {
+export default function FileTransferPanel({ logType = undefined, useManualEmailContent = false }) {
   const { data: session, status } = useSession();
   const [clients, setClients] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -53,6 +53,37 @@ export default function FileTransferPanel({ logType = undefined }) {
     return clients.find((c) => String(c.id) === String(selectedClientId)) || null;
   }, [clients, selectedClientId]);
 
+  const sendNotificationEmail = useCallback(async ({ storagePath, fileName } = {}) => {
+    const recipients = String(toEmails || '').trim();
+    const subject = emailSubject?.trim() || `New file uploaded: ${fileName || selectedFile?.name || 'File'}`;
+    const storedPath = typeof storagePath === 'string' ? storagePath.trim() : '';
+
+    const text = useManualEmailContent
+      ? emailBody.trim()
+      : (emailBody?.trim() || 'A new file has been uploaded.');
+
+    const resp = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: recipients,
+        subject,
+        text,
+        storagePath: storedPath || undefined
+      })
+    });
+
+    const respJson = await resp.json().catch(() => ({}));
+    if (resp.ok && (respJson?.sent === true)) {
+      const count = Number(respJson?.to ?? 0) || recipients.split(/[;,]/).map(s => s.trim()).filter(Boolean).length;
+      setEmailStatus({ ok: true, message: `Email sent to ${count} recipient(s).` });
+      return;
+    }
+
+    const errMsg = respJson?.error || resp.statusText || 'Unknown error';
+    setEmailStatus({ ok: false, message: `Failed to send email: ${errMsg}` });
+  }, [toEmails, emailSubject, selectedFile, useManualEmailContent, emailBody]);
+
   const pollJobStatus = useCallback(async (jobId) => {
     if (!jobId || isPolling) return;
     
@@ -76,12 +107,21 @@ export default function FileTransferPanel({ logType = undefined }) {
           setLoading(false);
           const result = job.result || {};
           setResultMsg(`✅ Upload completed: ${result.fileName || selectedFile?.name}`);
+          const completedStoragePath = result.objectPath || result.storagePath;
           setLastUploaded({
             jobId,
             fileName: result.fileName,
-            storagePath: result.objectPath || result.storagePath
+            storagePath: completedStoragePath
           });
           setUploadProgress(100);
+
+          // For upload-documents/admin-upload mode, send email after upload finishes so link can be included.
+          if (sendEmail && useManualEmailContent) {
+            await sendNotificationEmail({
+              storagePath: completedStoragePath,
+              fileName: result.fileName || selectedFile?.name
+            });
+          }
           return;
         } else if (job.status === 'failed') {
           setIsPolling(false);
@@ -113,7 +153,7 @@ export default function FileTransferPanel({ logType = undefined }) {
     };
     
     poll();
-  }, [isPolling, selectedFile]);
+  }, [isPolling, selectedFile, sendEmail, useManualEmailContent, sendNotificationEmail]);
 
   async function handleUpload() {
     if (!selectedFile) return setResultMsg('Select a file.');
@@ -122,6 +162,9 @@ export default function FileTransferPanel({ logType = undefined }) {
     if (!selectedPackageId) return setResultMsg('Select a package.');
     if (sendEmail && !String(toEmails || '').trim()) {
       return setResultMsg('Enter recipient email(s) or uncheck "Send email".');
+    }
+    if (sendEmail && useManualEmailContent && !String(emailBody || '').trim()) {
+      return setResultMsg('Enter email body or uncheck "Send email".');
     }
 
     setLoading(true);
@@ -154,39 +197,13 @@ export default function FileTransferPanel({ logType = undefined }) {
         setLastUploaded({ jobId: result.jobId, fileName: result.fileName });
       }
 
-      // Optional: send email with signed link
-      if (sendEmail) {
+      // Optional email send for non-manual mode, or immediate-complete uploads
+      if (sendEmail && (!useManualEmailContent || !result.jobId)) {
         try {
-          const storagePath = record?.storagePath || record?.path || record?.objectPath;
-          let signedUrl = undefined;
-          if (storagePath) {
-            const urlRes = await fetch('/api/gcs/signed-url', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ path: storagePath, action: 'read', expiresSeconds: 600 })
-            });
-            const urlJson = await urlRes.json().catch(() => ({}));
-            if (urlRes.ok && urlJson?.url) signedUrl = urlJson.url;
-          }
-
-          const recipients = String(toEmails || '').trim();
-          const subject = emailSubject?.trim() || `New file uploaded: ${selectedFile.name}`;
-          const linkLine = signedUrl ? `\n\nDownload link (valid for 10 minutes):\n${signedUrl}` : '';
-          const text = `${emailBody?.trim() || 'A new file has been uploaded.'}${linkLine}`;
-
-          const resp = await fetch('/api/send-email', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ to: recipients, subject, text })
+          await sendNotificationEmail({
+            storagePath: result.objectPath || result.storagePath,
+            fileName: result.fileName || selectedFile?.name
           });
-          const respJson = await resp.json().catch(() => ({}));
-          if (resp.ok && (respJson?.sent === true)) {
-            const count = Number(respJson?.to ?? 0) || recipients.split(/[;,]/).map(s => s.trim()).filter(Boolean).length;
-            setEmailStatus({ ok: true, message: `Email sent to ${count} recipient(s).` });
-          } else {
-            const errMsg = respJson?.error || resp.statusText || 'Unknown error';
-            setEmailStatus({ ok: false, message: `Failed to send email: ${errMsg}` });
-          }
         } catch (e) {
           setEmailStatus({ ok: false, message: e?.message || 'Failed to send email' });
         }
