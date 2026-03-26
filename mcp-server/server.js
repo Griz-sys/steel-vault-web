@@ -1,68 +1,66 @@
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import express from 'express';
+import cors from 'cors';
 import { queryDatabase } from './db.js';
 import { validateQuery } from './validators.js';
 
-const server = new Server({
-  name: 'hrms-db-server',
-  version: '1.0.0',
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+// Health check endpoint
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', service: 'hrms-mcp-server' });
 });
 
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-  return {
-    tools: [
-      {
-        name: 'execute_sql',
-        description: 'Execute a SELECT query on the HRMS database. Only read operations allowed.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            query: {
-              type: 'string',
-              description: 'The SQL SELECT query to execute',
-            },
-          },
-          required: ['query'],
-        },
-      },
-    ],
-  };
-});
+// Execute SQL query endpoint
+app.post('/execute', async (req, res) => {
+  try {
+    const { query } = req.body;
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  if (request.params.name === 'execute_sql') {
-    try {
-      const { query } = request.params.arguments;
-      const validated = validateQuery(query);
-      const results = await queryDatabase(validated);
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(results, null, 2),
-          },
-        ],
-      };
-    } catch (error) {
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error: ${error.message}`,
-          },
-        ],
-        isError: true,
-      };
+    if (!query) {
+      return res.status(400).json({ error: 'Query parameter required' });
     }
-  }
 
-  return {
-    content: [{ type: 'text', text: 'Unknown tool' }],
-    isError: true,
-  };
+    // Validate query
+    const validated = validateQuery(query);
+
+    // Execute query
+    const results = await queryDatabase(validated);
+
+    res.json({
+      success: true,
+      data: results,
+      rowCount: results.length,
+    });
+  } catch (error) {
+    console.error('Query error:', error.message);
+    res.status(400).json({
+      success: false,
+      error: error.message,
+    });
+  }
 });
 
-const transport = new StdioServerTransport();
-await server.connect(transport);
-console.error('MCP Server running and listening for requests...');
+// Get database schema (for Claude to understand)
+app.get('/schema', async (req, res) => {
+  try {
+    const query = `
+      SELECT table_name, column_name, data_type 
+      FROM information_schema.columns 
+      WHERE table_schema = 'public' 
+      ORDER BY table_name, ordinal_position
+    `;
+    const results = await queryDatabase(query);
+    res.json({ success: true, schema: results });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`MCP Server listening on port ${PORT}`);
+  console.log(`Health check: http://localhost:${PORT}/health`);
+  console.log(`Execute query: POST http://localhost:${PORT}/execute`);
+  console.log(`Get schema: GET http://localhost:${PORT}/schema`);
+});
