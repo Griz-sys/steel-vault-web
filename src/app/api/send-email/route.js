@@ -7,9 +7,9 @@ import { authOptions } from '@/lib/auth';
 
 export async function POST(req) {
   try {
-    // Dynamically import SendGrid mailer inside the handler so it only
+    // Dynamically import ZeptoMail SDK inside the handler so it only
     // loads in the Node.js runtime and is not evaluated during build.
-    const sgMail = (await import('@sendgrid/mail')).default;
+    const { SendMailClient } = await import('zeptomail');
 
     const body = await req.json();
     const {
@@ -27,18 +27,19 @@ export async function POST(req) {
       submittalTitle,
     } = body || {};
 
-    const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY;
-    // Allow either SMTP_FROM or SENDGRID_FROM to configure the sender address
-    const FROM_EMAIL = process.env.SMTP_FROM || process.env.SENDGRID_FROM;
+    const ZEPTOMAIL_API_KEY = process.env.ZEPTOMAIL_API_KEY;
+    // Allow ZEPTOMAIL_FROM, SMTP_FROM, or SENDGRID_FROM to configure the sender address
+    const FROM_EMAIL = process.env.ZEPTOMAIL_FROM || process.env.SMTP_FROM || process.env.SENDGRID_FROM;
+    const FROM_NAME = process.env.ZEPTOMAIL_FROM_NAME || '';
 
-    if (!SENDGRID_API_KEY || !FROM_EMAIL) {
+    if (!ZEPTOMAIL_API_KEY || !FROM_EMAIL) {
       return NextResponse.json(
-        { error: 'SendGrid not configured (SENDGRID_API_KEY / SMTP_FROM or SENDGRID_FROM missing)' },
+        { error: 'ZeptoMail not configured (ZEPTOMAIL_API_KEY / ZEPTOMAIL_FROM missing)' },
         { status: 500 }
       );
     }
 
-    sgMail.setApiKey(SENDGRID_API_KEY);
+    const zeptoClient = new SendMailClient({ url: 'api.zeptomail.in/', token: ZEPTOMAIL_API_KEY });
 
     // Derive a public-facing origin for links (prefer browser origin or configured base URL)
     const headerOrigin = req.headers.get('origin');
@@ -235,12 +236,12 @@ ${downloadLink ? `You can download the file through this link:\n${downloadLink}`
       }
     }
 
-    await sgMail.send({
-      to: recipients,
-      from: FROM_EMAIL,
+    await zeptoClient.sendMail({
+      from: { address: FROM_EMAIL, name: FROM_NAME },
+      to: recipients.map((addr) => ({ email_address: { address: addr, name: '' } })),
       subject: finalSubject,
-      text: finalText,
-      html: finalHtml,
+      textbody: finalText,
+      htmlbody: finalHtml,
     });
 
     return NextResponse.json({ sent: true, to: recipients.length });
