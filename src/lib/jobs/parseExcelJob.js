@@ -62,6 +62,9 @@ export async function handleParseExcel(job, prisma) {
   const detailerIndex = header.findIndex((col) => col.includes("dr by"));
   const checkerIndex = header.findIndex((col) => col.includes("ch by"));
   const categoryIndex = header.findIndex((col) => col.includes("category"));
+  const sheetSizeIndex = header.findIndex(
+    (col) => col.includes("drg") && col.includes("size")
+  );
   const rows = data.slice(headerIndex + 1).filter((row) => row.length);
   const parsed = rows.map((row, i) => ({
     id: `job-${job.id}-${i}`,
@@ -79,6 +82,9 @@ export async function handleParseExcel(job, prisma) {
     checker: row[checkerIndex] || "-",
     status: row[statusIndex] || "-",
     category: row[categoryIndex] || "",
+    sheetSize: sheetSizeIndex !== -1 && row[sheetSizeIndex] != null
+      ? String(row[sheetSizeIndex]).trim()
+      : '',
     view: "View",
     attachedPdfs: [],
     conflict: "--- No approval sent before",

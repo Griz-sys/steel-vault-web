@@ -332,7 +332,7 @@ const TransmittalForm = () => {
       void: d.void || false,
       detailer: d.detailer || "AHE",
       checker: d.checker || "SOH",
-      sheetSize: d.sheetSize || (i === 3 || i === 4 ? "18x24" : "11x17"),
+      sheetSize: (i === 3 || i === 4 ? "18x24" : "11x17"), // Use original fallback logic for folder structure, not raw Excel values
       itemQty: i === 0 || i === 2 ? "2" : i === 1 ? "1" : "1", // Default to 1
       attachedPdfs: d.attachedPdfs || [],
       category: typeof d.category === 'string' ? d.category.trim() : (d.category || ""), // For ZIP folder - properly trim Excel category
@@ -661,7 +661,7 @@ const TransmittalForm = () => {
         mod: src.mod || src.modBy || src.modeler || "",
         det: src.det || src.detailer || d.detailer || "",
         chk: src.chk || src.checker || d.checker || "",
-        sheet_size: src.sheet_size || src.sheetSize || d.sheetSize || "",
+        sheet_size: src.sheet_size || src.sheetSize || "", // Don't use raw Excel d.sheetSize for folder structure
         rev_remark: src.rev_remark || src.revRemarks || "",
       };
     });
@@ -999,7 +999,7 @@ const TransmittalForm = () => {
         mod: src.mod || src.modBy || src.modeler || "",
         det: src.det || src.detailer || d.detailer || "",
         chk: src.chk || src.checker || d.checker || "",
-        sheet_size: src.sheet_size || src.sheetSize || d.sheetSize || "",
+        sheet_size: src.sheet_size || src.sheetSize || "", // Don't use raw Excel d.sheetSize for folder structure
         rev_remark: src.rev_remark || src.revRemarks || "",
       };
     });
@@ -1870,7 +1870,7 @@ const TransmittalForm = () => {
             mod: src.mod || src.modBy || src.modeler || "",
             det: src.det || src.detailer || d.detailer || "",
             chk: src.chk || src.checker || d.checker || "",
-            sheet_size: src.sheet_size || src.sheetSize || d.sheetSize || "",
+            sheet_size: src.sheet_size || src.sheetSize || "", // Don't use raw Excel d.sheetSize for folder structure
             rev_remark: src.rev_remark || src.revRemarks || "",
           };
         })

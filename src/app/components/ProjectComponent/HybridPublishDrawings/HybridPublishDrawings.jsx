@@ -5,6 +5,26 @@ import useDrawingStore from '../../../../stores/useDrawingStore';
 import { useRouter } from 'next/navigation';
 
 
+const mmToASize = (val) => {
+  if (!val) return '';
+  const s = String(val).trim().toUpperCase();
+  if (/^A[0-4]$/.test(s)) return s;
+  const match = s.match(/^(\d+)\s*[X×]\s*(\d+)$/);
+  if (!match) return s;
+  const w = Number(match[1]), h = Number(match[2]);
+  const sizes = [
+    { name: 'A4', pairs: [[210,297],[297,210]] },
+    { name: 'A3', pairs: [[297,420],[420,297]] },
+    { name: 'A2', pairs: [[420,594],[594,420]] },
+    { name: 'A1', pairs: [[594,841],[841,594]] },
+    { name: 'A0', pairs: [[841,1189],[1189,841]] },
+  ];
+  for (const size of sizes)
+    for (const [sw, sh] of size.pairs)
+      if (Math.abs(w - sw) <= 5 && Math.abs(h - sh) <= 5) return size.name;
+  return s;
+};
+
 const HybridPublishDrawings = () => {
   const { approvedDrawings, projectName, projectNo, setSelectedDrawings, sequenceNo, subItem1, subItem2, zipName, setSequenceNo, setSubItem1, setSubItem2, updateZipName, generateLogName, clearLogName, transmittalName, submittalName } = useDrawingStore();
   const [mappedDrawings, setMappedDrawings] = useState([]);
@@ -176,7 +196,7 @@ const handleNextClick = () => {
         dateSentForApproval: isAlphaRev ? today : (d.approvalDate || ''),
         bfaDate: d.bfaDate || '',
         rev: rev,
-        sheetSize: '11x17', // Assuming this is a constant value for this display
+        sheetSize: mmToASize(d.sheetSize) || '11x17',
         detailer: d.detailer || '-',
         checker: d.checker || '-',
         attachedPdfs: d.attachedPdfs || [],
