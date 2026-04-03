@@ -107,57 +107,41 @@ export async function POST(req) {
       if (customSubject) {
         finalSubject = customSubject;
       } else {
-        // Subject: {{SUBMITTAL_NO}} {{PROJECT_NAME}} {{SUBMITTAL_TITLE}}
-        finalSubject = `${safeSubmittalNo} ${safeProjectName} ${safeSubmittalTitle}`
-          .trim()
-          .replace(/\s+/g, ' ');
+        // Subject: Submission for Project {projectName} by Structures Online
+        finalSubject = safeProjectName
+          ? `Submission for Project ${safeProjectName} by Structures Online`
+          : 'Submission by Structures Online';
       }
 
-      // Build the standard Steel Vault template body first
-      const templateText =
-        `Following drawings have been published against Project ${safeProjectName}` +
-        ` by ${safeSenderName} for client ${safeClientName}.` +
-        `\n\n` +
-        `Download attachments, click here:\n${downloadLink}` +
-        `\n\n` +
-        `This email has been sent to:\n${normalizedRecipients}`;
-
-      // If frontend provided custom text, prepend it before the standard template
-      const userText = (text || '').trim();
-      if (userText) {
-        finalText = `${userText}\n\n${templateText}`;
-      } else {
-        finalText = templateText;
-      }
-
-      // HTML body
-      const escapedProject = escapeHtml(safeProjectName);
-      const escapedSender = escapeHtml(safeSenderName);
-      const escapedClient = escapeHtml(safeClientName);
-      const escapedTitle = escapeHtml(safeSubmittalTitle);
-      const escapedLink = escapeHtml(downloadLink);
-      const templateHtml = `
-<p>
-  Following drawings have been published against Project
-  <b>${escapedProject}</b> by <b>${escapedSender}</b> for client
-  <b>${escapedClient}</b>.
-</p>
-
-<p>
-  <a href="${escapedLink}" target="_blank" rel="noopener noreferrer">
-    Download attachment
-  </a>
-</p>
-
+      // Footer content
+      const footerText = '\n\n---\nSent via Steel Vault.\nThis is an automated notification regarding your project activity. Do not reply to this email.';
+      const footerHtml = `
 <hr />
-
-<p style="font-size: 12px; color: #555;">
-  This email has been sent to:<br />
-  ${normalizedRecipientsHtml}
+<p style="font-size:12px;color:#666;">
+  Sent via Steel Vault.<br/>
+  This is an automated notification regarding your project activity. Do not reply to this email.
 </p>`;
 
-      // If frontend provided custom HTML, place it before the standard template.
-      // If only text was provided, convert it to simple HTML and prepend it.
+      // Build simplified body: user text + download link + footer
+      const userText = (text || '').trim();
+      const downloadText = downloadLink
+        ? `You can download the file through this link: ${downloadLink}`
+        : '';
+
+      finalText = userText
+        ? `${userText}\n\n${downloadText}${footerText}`
+        : `${downloadText}${footerText}`;
+
+      // HTML body
+      const templateHtml = `
+<p>
+  You can download the file through this link: <a href="${escapeHtml(downloadLink)}" target="_blank" rel="noopener noreferrer">
+    Download file
+  </a>
+</p>
+${footerHtml}`;
+
+      // If frontend provided custom text, convert it to HTML and prepend it
       let userHtml = (html || '').trim();
       if (!userHtml && userText) {
         const escapedUserLines = userText
@@ -168,7 +152,7 @@ export async function POST(req) {
       }
 
       if (userHtml) {
-        finalHtml = `${userHtml}${templateHtml}`;
+        finalHtml = `${userHtml}\n${templateHtml}`;
       } else {
         finalHtml = templateHtml;
       }
@@ -176,25 +160,31 @@ export async function POST(req) {
       // Existing generic behavior (non-template emails)
       finalSubject =
         subject ||
-        `New submittal${projectName ? ` for ${projectName}` : ''}`;
+        (projectName
+          ? `Submission for Project ${projectName} by Structures Online`
+          : 'Submission by Structures Online');
+
+      // Footer content
+      const footerText = '\n\n---\nSent via Steel Vault.\nThis is an automated notification regarding your project activity. Do not reply to this email.';
+      const footerHtml = `
+<hr />
+<p style="font-size:12px;color:#666;">
+  Sent via Steel Vault.<br/>
+  This is an automated notification regarding your project activity. Do not reply to this email.
+</p>`;
 
       if (text && text.trim()) {
-        // Use caller-provided body, but always append submittal/project/client and download link info
+        // Use caller-provided body, append download link and footer
         const baseText = text.trim();
-        const infoLines = [];
-        if (submittalName) infoLines.push(`Submittal: ${submittalName}`);
-        if (projectName) infoLines.push(`Project: ${projectName}`);
-        if (clientName) infoLines.push(`Client: ${clientName}`);
-        if (downloadLink)
-          infoLines.push(
-            `You can download the file through this link:\n${downloadLink}`
-          );
+        const downloadText = downloadLink
+          ? `You can download the file through this link: ${downloadLink}`
+          : '';
 
-        finalText = infoLines.length
-          ? `${baseText}\n\n${infoLines.join('\n')}`
-          : baseText;
+        finalText = downloadText
+          ? `${baseText}\n\n${downloadText}${footerText}`
+          : `${baseText}${footerText}`;
 
-        // Build HTML version from either provided html or escaped text, then append info block
+        // Build HTML version from either provided html or escaped text
         let baseHtml;
         if (html && html.trim()) {
           baseHtml = html.trim();
@@ -206,33 +196,38 @@ export async function POST(req) {
           baseHtml = `<p>${escaped}</p>`;
         }
 
-        let infoHtml = '';
-        if (submittalName)
-          infoHtml += `<p><b>Submittal:</b> ${escapeHtml(submittalName)}</p>`;
-        if (projectName)
-          infoHtml += `<p><b>Project:</b> ${escapeHtml(projectName)}</p>`;
-        if (clientName)
-          infoHtml += `<p><b>Client:</b> ${escapeHtml(clientName)}</p>`;
-        if (downloadLink)
-          infoHtml += `<p>You can download the file through this link: <a href="${escapeHtml(downloadLink)}">Download file</a></p>`;
+        const downloadHtml = downloadLink
+          ? `<p>You can download the file through this link: <a href="${escapeHtml(downloadLink)}">Download file</a></p>`
+          : '';
 
-        finalHtml = infoHtml ? `${baseHtml}${infoHtml}` : baseHtml;
+        finalHtml = downloadHtml
+          ? `${baseHtml}\n${downloadHtml}${footerHtml}`
+          : `${baseHtml}${footerHtml}`;
       } else {
-        // Fall back to default structured content when no custom text provided
-        finalText = `A new submittal has been issued.\n
-${submittalName ? `Submittal: ${submittalName}\n` : ''}
-${projectName ? `Project: ${projectName}\n` : ''}
-${clientName ? `Client: ${clientName}\n` : ''}
-${downloadLink ? `You can download the file through this link:\n${downloadLink}` : ''}`;
+        // Fall back to default when no custom text provided
+        const downloadText = downloadLink
+          ? `You can download the file through this link: ${downloadLink}`
+          : '';
 
-        finalHtml =
-          html && html.trim()
-            ? html
-            : `<p>A new submittal has been issued.</p>
-       ${submittalName ? `<p><b>Submittal:</b> ${escapeHtml(submittalName)}</p>` : ''}
-       ${projectName ? `<p><b>Project:</b> ${escapeHtml(projectName)}</p>` : ''}
-       ${clientName ? `<p><b>Client:</b> ${escapeHtml(clientName)}</p>` : ''}
-       ${downloadLink ? `<p>You can download the file through this link: <a href="${escapeHtml(downloadLink)}">Download file</a></p>` : ''}`;
+        finalText = downloadText
+          ? `${downloadText}${footerText}`
+          : `A new submittal has been issued.${footerText}`;
+
+        if (html && html.trim()) {
+          finalHtml = html;
+        } else {
+          const downloadHtml = downloadLink
+            ? `<p>You can download the file through this link: <a href="${escapeHtml(downloadLink)}">Download file</a></p>`
+            : '';
+          finalHtml = downloadHtml
+            ? `${downloadHtml}${footerHtml}`
+            : `<p>A new submittal has been issued.</p>${footerHtml}`;
+        }
+        
+        // Always add footer if not already in custom HTML
+        if (!finalHtml.includes('Steel Vault')) {
+          finalHtml += footerHtml;
+        }
       }
     }
 

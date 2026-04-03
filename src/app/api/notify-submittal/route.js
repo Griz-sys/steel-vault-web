@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import sgMail from '@sendgrid/mail';
+import { SendMailClient } from 'zeptomail';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,13 +9,14 @@ export async function POST(req) {
     const body = await req.json().catch(() => ({}));
     const { to, clientName, projectName, submittalName, subject } = body || {};
 
-    const apiKey = process.env.SENDGRID_API_KEY;
+    const apiKey = process.env.ZEPTOMAIL_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: 'SENDGRID_API_KEY is not configured on the server' }, { status: 500 });
+      return NextResponse.json({ error: 'ZEPTOMAIL_API_KEY is not configured on the server' }, { status: 500 });
     }
-    sgMail.setApiKey(apiKey);
+    const zeptoClient = new SendMailClient({ url: 'api.zeptomail.in/', token: apiKey });
 
-    const fromEmail = process.env.SENDGRID_FROM || 'no-reply@yourdomain.com';
+    const fromEmail = process.env.ZEPTOMAIL_FROM || process.env.SMTP_FROM || 'no-reply@yourdomain.com';
+    const fromName = process.env.ZEPTOMAIL_FROM_NAME || '';
     // Accept comma/semicolon separated string or array
     let recipients = Array.isArray(to) ? to : String(to || '').split(/[;,]/).map(s => s.trim()).filter(Boolean);
     if (!recipients.length) {
@@ -48,15 +49,13 @@ This is an automated notification.`;
       <p>This is an automated notification.</p>
     `;
 
-    const msg = {
-      to: recipients,
-      from: fromEmail,
+    await zeptoClient.sendMail({
+      from: { address: fromEmail, name: fromName },
+      to: recipients.map((addr) => ({ email_address: { address: addr, name: '' } })),
       subject: emailSubject,
-      text,
-      html,
-    };
-
-    await sgMail.send(msg);
+      textbody: text,
+      htmlbody: html,
+    });
     return NextResponse.json({ sent: true, to: recipients.length });
   } catch (e) {
     console.error('notify-submittal error', e?.message || e);
