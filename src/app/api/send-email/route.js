@@ -19,6 +19,7 @@ export async function POST(req) {
       html,
       clientName,
       projectName,
+      projectJobNo,
       submittalName,
       storagePath,
       // Optional fields for standard submittal template
@@ -107,9 +108,10 @@ export async function POST(req) {
       if (customSubject) {
         finalSubject = customSubject;
       } else {
-        // Subject: Submission for Project {projectName} by Structures Online
+        // Subject: Submission for Project {projectName} (Project No: {projectJobNo}) by Structures Online
+        const projectNoText = projectJobNo ? ` ${projectJobNo} - ` : '';
         finalSubject = safeProjectName
-          ? `Submission for Project ${safeProjectName} by Structures Online`
+          ? `Submission for${projectNoText} ${safeProjectName} by Structures Online`
           : 'Submission by Structures Online';
       }
 
@@ -158,10 +160,11 @@ ${footerHtml}`;
       }
     } else {
       // Existing generic behavior (non-template emails)
+      const projectNoText = projectJobNo ? ` (Project No: ${projectJobNo})` : '';
       finalSubject =
         subject ||
         (projectName
-          ? `Submission for Project ${projectName} by Structures Online`
+          ? `Submission for Project ${projectName}${projectNoText} by Structures Online`
           : 'Submission by Structures Online');
 
       // Footer content

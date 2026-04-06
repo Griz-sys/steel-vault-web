@@ -333,7 +333,7 @@ const TransmittalForm = () => {
       detailer: d.detailer || "AHE",
       checker: d.checker || "SOH",
       sheetSize: d.sheetSize || d.sheet_size || "11x17", // Use actual sheet size from drawing, fallback to 11x17
-      itemQty: i === 0 || i === 2 ? "2" : i === 1 ? "1" : "1", // Default to 1
+      itemQty: d.assy_qty ?? d.sheetQty ?? d.itemQty ?? 1, // Read from Excel QTY column, fallback to 1
       attachedPdfs: d.attachedPdfs || [],
       category: typeof d.category === 'string' ? d.category.trim() : (d.category || ""), // For ZIP folder - properly trim Excel category
     };
@@ -2368,6 +2368,7 @@ const TransmittalForm = () => {
             text: emailBody || undefined,
             clientName: clientNameSafe || undefined,
             projectName: projectName || undefined,
+            projectJobNo: fabricatorJobNo || undefined,
             submittalName: selectedPackageName || undefined,
             submittalNo: submittalNo,
             submittalTitle: submittalTitle,
@@ -2633,7 +2634,14 @@ const TransmittalForm = () => {
                 type="checkbox"
                 className="h-4 w-4"
                 checked={useCustomSubject}
-                onChange={(e) => setUseCustomSubject(e.target.checked)}
+                onChange={(e) => {
+                  setUseCustomSubject(e.target.checked);
+                  if (e.target.checked) {
+                    const fabricatorJobNo = jobNoRef.current?.value || '';
+                    const template = `${fabricatorJobNo} - ${projectName}`;
+                    setEmailSubject(template);
+                  }
+                }}
               />
               Use custom subject
             </label>
