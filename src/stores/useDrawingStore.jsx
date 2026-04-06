@@ -70,7 +70,7 @@ const useDrawingStore = create((set, get) => ({
     const dd = String(today.getDate()).padStart(2, '0');
     const mm = String(today.getMonth() + 1).padStart(2, '0');
     const yy = String(today.getFullYear()).slice(-2);
-    const dateStr = `${dd}${mm}${yy}`;
+    const dateStr = `${mm}${dd}${yy}`;
 
     const zip = `${dateStr}_${projectName}_${sequenceNo || ''}_${subItem1 || ''}_${subItem2 || ''}`;
     set({ zipName: zip });
@@ -86,7 +86,7 @@ const useDrawingStore = create((set, get) => ({
     const dd = String(today.getDate()).padStart(2, '0');
     const mm = String(today.getMonth() + 1).padStart(2, '0');
     const yy = String(today.getFullYear()).slice(-2);
-    const dateStr = `${dd}${mm}${yy}`;
+    const dateStr = `${mm}${dd}${yy}`;
 
     if (type === 'transmittal') {
       set({ transmittalName: `${dateStr}_${projectName}_DrawingTransmittalLog` });

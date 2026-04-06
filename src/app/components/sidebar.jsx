@@ -150,12 +150,12 @@ export default function Sidebar({ initialUserType = null }) {
               label="Project Creation"
               href="/dashboard/project/project/project_estimation"
             />
-            */}
+            
             <SidebarItem
               label="View Project Summary"
               href="/dashboard/project/project/view_project_summary"
             />
-             
+             */}
             <SidebarItem
               label="View Published Drawings"
               href="/dashboard/project/project/view_published_drawings"

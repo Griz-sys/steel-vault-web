@@ -1310,9 +1310,9 @@ const TransmittalForm = () => {
     const marginTop = 40;
 
     const todayDate = new Date();
-    const formattedDate = `${String(todayDate.getDate()).padStart(2, "0")}-${String(
+    const formattedDate = `${String(
       todayDate.getMonth() + 1
-    ).padStart(2, "0")}-${todayDate.getFullYear()}`;
+    ).padStart(2, "0")}-${String(todayDate.getDate()).padStart(2, "0")}-${todayDate.getFullYear()}`;
 
     // Safely derive header values from refs/store
     const fabricatorJobNoSafe = fabricatorJobNo || String(projectNo || "");
@@ -1390,14 +1390,6 @@ const TransmittalForm = () => {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
     doc.text(formattedDate, RIGHT_VALUE_X, yRight);
-
-    yRight += LINE_GAP;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text("TRANSMITTAL NO:", RIGHT_LABEL_X, yRight);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(10);
-    doc.text(transmittalNoSafe, RIGHT_VALUE_X, yRight);
 
     yRight += LINE_GAP;
     doc.setFont("helvetica", "bold");
@@ -2013,9 +2005,9 @@ const TransmittalForm = () => {
       const marginTop = 40;
 
       const todayDate = new Date();
-      const formattedDate = `${String(todayDate.getDate()).padStart(2, "0")}-${String(
+      const formattedDate = `${String(
         todayDate.getMonth() + 1
-      ).padStart(2, "0")}-${todayDate.getFullYear()}`;
+      ).padStart(2, "0")}-${String(todayDate.getDate()).padStart(2, "0")}-${todayDate.getFullYear()}`;
 
       const fabricatorJobNoSafe = fabricatorJobNo || String(projectNo || "");
       const fabricatorNameSafe = fabricatorName || "";
@@ -2091,14 +2083,6 @@ const TransmittalForm = () => {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(10);
       doc.text(formattedDate, RIGHT_VALUE_X, yRight);
-
-      yRight += LINE_GAP;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.text("TRANSMITTAL NO:", RIGHT_LABEL_X, yRight);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(10);
-      doc.text(transmittalNoSafe, RIGHT_VALUE_X, yRight);
 
       yRight += LINE_GAP;
       doc.setFont("helvetica", "bold");

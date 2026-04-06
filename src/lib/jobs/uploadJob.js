@@ -74,7 +74,7 @@ export async function handleUploadJob(job, prisma) {
   }
 
   // Add subfolder if specified
-  const destName = `${Date.now()}_${fileName}`;
+  const destName = fileName;
   let destinationPath;
   if (subFolder) {
     destinationPath = `${clientFolder}/${projectFolder}/${subFolder}/${destName}`;
