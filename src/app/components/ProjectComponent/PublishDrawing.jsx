@@ -229,9 +229,12 @@ const PublishDrawing = () => {
     models,
     projectNo,
     projectName,
+    selectedClientId: storeClientId,
+    selectedProjectId: storeProjectId,
+    selectedPackageId: storePackageId,
   } = useDrawingStore();
 
-  // Local/UI state
+  // Local/UI state — seed from store so selections survive back-navigation
   const [uploadedExcelFiles, setUploadedExcelFiles] = useState([]); // keep File[] for ZIP
   const [activeTab, setActiveTab] = useState("Drawings");
   const [excelFileData, setExcelFileData] = useState([]);
@@ -245,10 +248,10 @@ const PublishDrawing = () => {
   const [clients, setClients] = useState([]);
   const [loadingClients, setLoadingClients] = useState(false);
   const [user, setUser] = useState(null);
-  const [selectedClientId, setSelectedClientId] = useState(null);
-  const [selectedProjectId, setLocalSelectedProjectId] = useState(null);
+  const [selectedClientId, setSelectedClientId] = useState(() => storeClientId ?? null);
+  const [selectedProjectId, setLocalSelectedProjectId] = useState(() => storeProjectId ?? null);
   const [packages, setPackages] = useState([]);
-  const [selectedPackageId, setSelectedPackageId] = useState("");
+  const [selectedPackageId, setSelectedPackageId] = useState(() => storePackageId != null ? String(storePackageId) : "");
   const [showManagePackages, setShowManagePackages] = useState(false);
 
   // Previous submissions (per package) UI state
@@ -774,22 +777,38 @@ const PublishDrawing = () => {
           if (mounted) {
             setBaseProjects(base);
             setClients(tlClientsArr);
-            // Auto-select first client and filter projects accordingly
-            const firstId = tlClientsArr.length
-              ? Number(tlClientsArr[0].id)
-              : null;
-            setSelectedClientId(firstId);
-            setStoreSelectedClientId(firstId);
+            // If returning from downstream page, restore the previously selected client.
+            // Otherwise auto-select the first client.
+            const restoredClientId = storeClientId != null ? Number(storeClientId) : null;
+            const restoredIsValid = restoredClientId != null && tlClientsArr.some((c) => Number(c.id) === restoredClientId);
+            const activeClientId = restoredIsValid
+              ? restoredClientId
+              : tlClientsArr.length ? Number(tlClientsArr[0].id) : null;
+            if (!restoredIsValid) {
+              // Only update store when we've changed the selection
+              setSelectedClientId(activeClientId);
+              setStoreSelectedClientId(activeClientId);
+            }
             setProjects(
-              firstId != null
+              activeClientId != null
                 ? base.filter(
                     (p) =>
-                      Number(p.clientId) === firstId ||
-                      Number(p?.client?.id) === firstId ||
-                      Number(p?.ownerId) === firstId
+                      Number(p.clientId) === activeClientId ||
+                      Number(p?.client?.id) === activeClientId ||
+                      Number(p?.ownerId) === activeClientId
                   )
                 : base
             );
+            // Restore previously selected project & packages when returning
+            if (restoredIsValid && storeProjectId != null) {
+              const pid = Number(storeProjectId);
+              fetch(`/api/packages?projectId=${pid}`)
+                .then((r) => (r.ok ? r.json() : []))
+                .then((arr) => {
+                  if (mounted) setPackages(Array.isArray(arr) ? arr : []);
+                })
+                .catch(() => { if (mounted) setPackages([]); });
+            }
           }
         } else if (
           udata &&
@@ -930,6 +949,19 @@ const PublishDrawing = () => {
       setSelectedPackage(null);
     }
   }, [selectedPackageId, packages, setSelectedPackage]);
+
+  // On mount, if the store already has a project selected (returning from downstream),
+  // reload the packages list so the package dropdown repopulates correctly.
+  React.useEffect(() => {
+    if (storeProjectId == null) return;
+    const pid = Number(storeProjectId);
+    if (!Number.isFinite(pid)) return;
+    fetch(`/api/packages?projectId=${pid}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((arr) => setPackages(Array.isArray(arr) ? arr : []))
+      .catch(() => setPackages([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // intentionally run only on mount
 
   /* ====== Extras / 3D: stage locally ONLY (no cloud here) ====== */
   const handleFileChange = useCallback(

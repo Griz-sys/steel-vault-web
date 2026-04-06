@@ -203,6 +203,18 @@ class ProjectDrawingService {
             : null,
         fileNames: entry.fileNames || (entry.fileName ? [entry.fileName] : []),
         issueDate: entry.issueDate || null,
+        // Extended metadata fields — must be forwarded so buildCreateData persists them
+        description: entry.description ?? null,
+        assy_qty: entry.assy_qty ?? null,
+        finish: entry.finish ?? null,
+        date_sent_for_approval: entry.date_sent_for_approval ?? null,
+        date_sent_for_fab_field: entry.date_sent_for_fab_field ?? null,
+        remark: entry.remark ?? null,
+        mod: entry.mod ?? null,
+        det: entry.det ?? null,
+        chk: entry.chk ?? null,
+        sheet_size: entry.sheet_size ?? null,
+        rev_remark: entry.rev_remark ?? null,
       };
 
       const missing = this.validateRequiredFields(processedEntry);
