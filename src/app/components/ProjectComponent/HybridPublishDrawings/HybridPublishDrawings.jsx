@@ -196,7 +196,7 @@ const handleNextClick = () => {
         dateSentForApproval: isAlphaRev ? today : (d.approvalDate || ''),
         bfaDate: d.bfaDate || '',
         rev: rev,
-        sheetSize: mmToASize(d.sheetSize) || '11x17',
+        sheetSize: mmToASize(d.sheetSize) || '-',
         detailer: d.detailer || '-',
         checker: d.checker || '-',
         attachedPdfs: d.attachedPdfs || [],

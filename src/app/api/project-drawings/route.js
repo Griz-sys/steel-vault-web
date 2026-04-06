@@ -84,34 +84,13 @@ export async function GET(req) {
     const whereSql = whereParts.length
       ? `WHERE ${whereParts.join(" AND ")}`
       : "";
-    let rows = await prisma.$queryRawUnsafe(
+    const rows = await prisma.$queryRawUnsafe(
       `SELECT * FROM "${table}" ${whereSql} ORDER BY ${drawingQuoted} ASC`,
       ...args
     );
-    // Fallback: if filtering by packageId yields no rows (legacy data may have NULL packageId), try project-only
-    if (
-      Array.isArray(rows) &&
-      rows.length === 0 &&
-      hasFinitePackage &&
-      packageActual
-    ) {
-      try {
-        const whereParts2 = [];
-        const args2 = [];
-        let idx2 = 1;
-        if (projectActual) {
-          whereParts2.push(`"${projectActual}" = $${idx2++}`);
-          args2.push(projectId);
-        }
-        const whereSql2 = whereParts2.length
-          ? `WHERE ${whereParts2.join(" AND ")}`
-          : "";
-        rows = await prisma.$queryRawUnsafe(
-          `SELECT * FROM "${table}" ${whereSql2} ORDER BY ${drawingQuoted} ASC`,
-          ...args2
-        );
-      } catch {}
-    }
+    // Note: no fallback to project-only when packageId-filtered returns 0 rows.
+    // A new package legitimately has no records; falling back would show files
+    // from other packages, which is incorrect.
     return NextResponse.json(serializeForJson(rows || []));
   } catch (e) {
     console.error("/api/project-drawings GET error:", e?.message || e);

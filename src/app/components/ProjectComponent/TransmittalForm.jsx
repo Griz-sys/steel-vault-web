@@ -332,7 +332,7 @@ const TransmittalForm = () => {
       void: d.void || false,
       detailer: d.detailer || "AHE",
       checker: d.checker || "SOH",
-      sheetSize: (i === 3 || i === 4 ? "18x24" : "11x17"), // Use original fallback logic for folder structure, not raw Excel values
+      sheetSize: d.sheetSize || d.sheet_size || "11x17", // Use actual sheet size from drawing, fallback to 11x17
       itemQty: i === 0 || i === 2 ? "2" : i === 1 ? "1" : "1", // Default to 1
       attachedPdfs: d.attachedPdfs || [],
       category: typeof d.category === 'string' ? d.category.trim() : (d.category || ""), // For ZIP folder - properly trim Excel category
@@ -603,32 +603,10 @@ const TransmittalForm = () => {
       console.error("Failed to fetch drawings for Complete Log (all)", e);
     }
 
-    // Build submittal-source rows using the same rules as createSubmittalLogBlob:
-    //  - Use DB rows filtered by projectId+packageId
-    //  - PLUS current on-screen tableDrawings so current transmittal is always included
-    let dbRows = [];
-    try {
-      if (projectIdNum) {
-        const qp = new URLSearchParams({
-          projectId: String(projectIdNum),
-        });
-        if (pkgIdResolved != null) qp.set("packageId", String(pkgIdResolved));
-
-        const res = await fetch(`/api/project-drawings?${qp.toString()}`, {
-          cache: "no-store",
-        });
-        if (res.ok) {
-          const raw = (await res.json()) || [];
-          if (Array.isArray(raw)) {
-            dbRows = raw;
-          }
-        }
-      }
-    } catch (e) {
-      console.error("Failed to fetch submittal rows for Complete Log", e);
-    }
-    // Always also incorporate current on-screen table (parsed Excel) as submittal source
+    // Also incorporate current on-screen table (parsed Excel) as submittal source
     // so newly uploaded/selected drawings are included even before DB persists them.
+    // rowsAll (all=1, project-level) already contains all prior DB history;
+    // no need for a separate package-filtered DB fetch here.
     const drawingMetaMap = new Map();
     (storeDrawings || []).forEach((src) => {
       const dr = String(src.drgNo || src.drawingNo || "").trim();
@@ -666,20 +644,19 @@ const TransmittalForm = () => {
       };
     });
 
-    const submittalSourceRows = [...dbRows, ...uiRows];
-
-    // Combine: all project history + submittal source rows, then dedupe by ProjectDrawing.id when available
-    const combined = [...(Array.isArray(rowsAll) ? rowsAll : []), ...submittalSourceRows];
+    // Combine: all project history (from rowsAll) + current session rows (uiRows),
+    // then dedupe by drgNo+revision+category so that rows already saved to DB
+    // (present in rowsAll) are not duplicated by the matching uiRows entry.
+    // NOTE: do NOT use the DB id as the key — id-based dedup prevents cross-dedup
+    // between DB rows (which have an id) and UI rows (which have no id).
+    const combined = [...(Array.isArray(rowsAll) ? rowsAll : []), ...uiRows];
     const seenKeys = new Set();
     const deduped = [];
     combined.forEach((row) => {
-      const dr = row.drgNo || row.drawingNo || "";
-      const rev = row.revision || row.rev || "";
-      const cat = row.category || "";
-      const key =
-        row.id != null
-          ? `id:${row.id}`
-          : `k:${dr}::${rev}::${cat}`;
+      const dr = (row.drgNo || row.drawingNo || "").toString().trim();
+      const rev = (row.revision || row.rev || "").toString().trim();
+      const cat = (row.category || "").toString().trim();
+      const key = `${dr}::${rev}::${cat}`;
       if (!seenKeys.has(key)) {
         seenKeys.add(key);
         deduped.push(row);
@@ -946,27 +923,8 @@ const TransmittalForm = () => {
       });
     }
 
-    // Build submittal-source rows using the same rules as Complete Log:
-    //  - DB rows filtered by projectId+packageId
-    //  - PLUS current on-screen tableDrawings
-    let dbRows = [];
-    try {
-      const qp = new URLSearchParams({
-        projectId: String(projectIdNum),
-      });
-      if (pkgIdResolved != null) qp.set("packageId", String(pkgIdResolved));
-
-      const res = await fetch(`/api/project-drawings?${qp.toString()}` , {
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const raw = (await res.json()) || [];
-        if (Array.isArray(raw)) dbRows = raw;
-      }
-    } catch (e) {
-      console.error("Failed to fetch drawings for Submittal Log", e);
-    }
-
+    // Submittal log = only the files being submitted in this session.
+    // Do NOT fetch from DB — that would pull in prior submissions to the same package.
     const drawingMetaMap = new Map();
     (storeDrawings || []).forEach((src) => {
       const dr = String(src.drgNo || src.drawingNo || "").trim();
@@ -1004,7 +962,7 @@ const TransmittalForm = () => {
       };
     });
 
-    const submittalRows = [...dbRows, ...uiRows];
+    const submittalRows = uiRows;
 
     // Fetch Project for top header block (reuse Complete Log header style)
     let project = null;
