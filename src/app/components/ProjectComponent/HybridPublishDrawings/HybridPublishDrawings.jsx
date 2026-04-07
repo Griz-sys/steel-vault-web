@@ -201,6 +201,9 @@ const handleNextClick = () => {
         checker: d.checker || '-',
         attachedPdfs: d.attachedPdfs || [],
         category: d.category || '', // Preserve category from Excel data
+        assy_qty: d.assy_qty ?? null, // Preserve item qty from Excel
+        finish: d.finish || '', // Preserve finish from Excel
+        rev_remark: d.rev_remark || '', // Preserve rev remark from Excel
       };
     });
 

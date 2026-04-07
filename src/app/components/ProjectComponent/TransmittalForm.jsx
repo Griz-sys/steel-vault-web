@@ -334,6 +334,7 @@ const TransmittalForm = () => {
       checker: d.checker || "SOH",
       sheetSize: d.sheetSize || d.sheet_size || "11x17", // Use actual sheet size from drawing, fallback to 11x17
       itemQty: d.assy_qty ?? d.sheetQty ?? d.itemQty ?? 1, // Read from Excel QTY column, fallback to 1
+      finish: d.finish || "", // Finish from Excel column
       attachedPdfs: d.attachedPdfs || [],
       category: typeof d.category === 'string' ? d.category.trim() : (d.category || ""), // For ZIP folder - properly trim Excel category
     };
@@ -631,6 +632,7 @@ const TransmittalForm = () => {
             : d.itemQty ?? src.assy_qty ?? null,
         category: d.category,
         revision: rv,
+        finish: src.finish || d.finish || "",
         date_sent_for_approval:
           src.date_sent_for_approval || d.dateSentForApproval || null,
         date_sent_for_fab_field:
@@ -949,6 +951,7 @@ const TransmittalForm = () => {
             : d.itemQty ?? src.assy_qty ?? null,
         category: d.category,
         revision: rv,
+        finish: src.finish || d.finish || "",
         date_sent_for_approval:
           src.date_sent_for_approval || d.dateSentForApproval || null,
         date_sent_for_fab_field:
@@ -2528,6 +2531,7 @@ const TransmittalForm = () => {
                 "Checker",
                 "Sheet Size",
                 "Item Qty",
+                "Finish",
                 "Attachment",
               ].map((header) => (
                 <th key={header} className="p-4">
@@ -2553,6 +2557,7 @@ const TransmittalForm = () => {
                 <td className="p-2 text-center">{item.checker}</td>
                 <td className="p-2 text-center">{item.sheetSize}</td>
                 <td className="p-2 text-center">{item.itemQty}</td>
+                <td className="p-2 text-center">{item.finish}</td>
                 <td className="p-2 text-center">
                   {item.attachedPdfs && item.attachedPdfs.length > 0 ? (
                     <span

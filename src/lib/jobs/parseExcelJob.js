@@ -51,12 +51,15 @@ export async function handleParseExcel(job, prisma) {
       }
     }
   }
-  // statusIndex looks for columns that contain 'remarks' (including 'rev remarks')
+  // statusIndex looks for plain remarks column, explicitly excluding rev remark columns
   const statusIndex = header.findIndex(
     (col) =>
-      col.includes("remarks") ||
-      col.includes("remark") ||
-      col.includes("rev remarks")
+      (col.includes("remarks") || col.includes("remark")) &&
+      !col.includes("rev")
+  );
+  // Rev remarks column: must contain both "rev" and "remark"
+  const revRemarkIndex = header.findIndex(
+    (col) => col.includes("rev") && col.includes("remark")
   );
   const modelerIndex = header.findIndex((col) => col.includes("mod by"));
   const detailerIndex = header.findIndex((col) => col.includes("dr by"));
@@ -65,31 +68,42 @@ export async function handleParseExcel(job, prisma) {
   const sheetSizeIndex = header.findIndex(
     (col) => col.includes("drg") && col.includes("size")
   );
+  // Detect qty column: matches "qty", "assy qty", "ass'y qty", "quantity", etc.
+  const qtyIndex = header.findIndex((col) => col.includes("qty") || col.includes("quantity"));
+  // Detect finish column
+  const finishIndex = header.findIndex((col) => col.includes("finish"));
   const rows = data.slice(headerIndex + 1).filter((row) => row.length);
-  const parsed = rows.map((row, i) => ({
-    id: `job-${job.id}-${i}`,
-    slno: i + 1,
-    drgNo: (String(row[drgNoIndex] || "-") || "-").split("-")[0].trim() || "-",
-    item: row[itemIndex] || "-",
-    rev:
-      row[revIndex] !== undefined &&
-      row[revIndex] !== null &&
-      row[revIndex] !== ""
-        ? String(row[revIndex])
-        : "-",
-    modeler: row[modelerIndex] || "-",
-    detailer: row[detailerIndex] || "-",
-    checker: row[checkerIndex] || "-",
-    status: row[statusIndex] || "-",
-    category: row[categoryIndex] || "",
-    sheetSize: sheetSizeIndex !== -1 && row[sheetSizeIndex] != null
-      ? String(row[sheetSizeIndex]).trim()
-      : '',
-    view: "View",
-    attachedPdfs: [],
-    conflict: "--- No approval sent before",
-    attachConflict: "",
-  }));
+  const parsed = rows.map((row, i) => {
+    const rawQty = qtyIndex !== -1 ? row[qtyIndex] : undefined;
+    const parsedQty = rawQty != null && rawQty !== '' ? Number(rawQty) : null;
+    return {
+      id: `job-${job.id}-${i}`,
+      slno: i + 1,
+      drgNo: (String(row[drgNoIndex] || "-") || "-").split("-")[0].trim() || "-",
+      item: row[itemIndex] || "-",
+      rev:
+        row[revIndex] !== undefined &&
+        row[revIndex] !== null &&
+        row[revIndex] !== ""
+          ? String(row[revIndex])
+          : "-",
+      modeler: row[modelerIndex] || "-",
+      detailer: row[detailerIndex] || "-",
+      checker: row[checkerIndex] || "-",
+      status: row[statusIndex] || "-",
+      category: row[categoryIndex] || "",
+      sheetSize: sheetSizeIndex !== -1 && row[sheetSizeIndex] != null
+        ? String(row[sheetSizeIndex]).trim()
+        : '',
+      assy_qty: !isNaN(parsedQty) && parsedQty !== null ? parsedQty : null,
+      finish: finishIndex !== -1 && row[finishIndex] != null ? String(row[finishIndex]).trim() : '',
+      rev_remark: revRemarkIndex !== -1 && row[revRemarkIndex] != null ? String(row[revRemarkIndex]).trim() : '',
+      view: "View",
+      attachedPdfs: [],
+      conflict: "--- No approval sent before",
+      attachConflict: "",
+    };
+  });
 
   console.log(
     `[handleParseExcel] Parsed ${parsed.length} rows from Excel file for job ${job.id}: `,
