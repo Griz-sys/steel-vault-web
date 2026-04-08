@@ -107,12 +107,17 @@ const DesignDrawing = () => {
         if (!res.ok) return;
         const user = await res.json();
         if (mounted) setMe(user);
-        // Fetch projects for this client
+        // Fetch projects assigned to this client user (clientPm === user.id)
         if (user && user.clientId) {
           const projectsRes = await fetch(`/api/projects?clientId=${user.clientId}`);
           if (projectsRes.ok) {
             const projectsData = await projectsRes.json();
-            if (mounted) setProjects(projectsData);
+            const uid = Number(user.id);
+            const assigned = (Array.isArray(projectsData) ? projectsData : []).filter((p) => {
+              const pm = p?.clientPm ?? p?.clientPM ?? p?.clientpm ?? p?.client_pm;
+              return pm != null && Number(pm) === uid;
+            });
+            if (mounted) setProjects(assigned);
           }
         }
       } catch (e) {

@@ -1427,19 +1427,24 @@ const TransmittalForm = () => {
     let grouped = {};
     tableDrawings.forEach((item) => {
       const desc = item.void ? `${item.desc} [VOID]` : item.desc;
-      if (!grouped[desc]) grouped[desc] = [];
-      grouped[desc].push(item.drawingNo);
+      if (!grouped[desc]) grouped[desc] = { drawingNos: [], items: [] };
+      grouped[desc].drawingNos.push(item.drawingNo);
+      grouped[desc].items.push(item);
     });
 
     const pdfTableHeaders = [
       ["REV. REMARK", "SHEET TITLE", "SHEET NAME", "SHEET QTY"],
     ];
-    const pdfTableData = Object.entries(grouped).map(([desc, drawingNos]) => [
-      "ISSUED FOR APPROVAL",
-      desc,
-      drawingNos.join(", "),
-      drawingNos.length,
-    ]);
+    const pdfTableData = Object.entries(grouped).map(([desc, { drawingNos, items }]) => {
+      const remark = items[0]?.remark || "";
+      const totalItemQty = items.reduce((sum, it) => sum + (Number(it.itemQty) || 0), 0);
+      return [
+        remark,
+        desc,
+        drawingNos.join(", "),
+        totalItemQty,
+      ];
+    });
 
     autoTable(doc, {
       startY: tableStartY,
@@ -2123,19 +2128,24 @@ const TransmittalForm = () => {
       let grouped = {};
       tableDrawings.forEach((item) => {
         const desc = item.void ? `${item.desc} [VOID]` : item.desc;
-        if (!grouped[desc]) grouped[desc] = [];
-        grouped[desc].push(item.drawingNo);
+        if (!grouped[desc]) grouped[desc] = { drawingNos: [], items: [] };
+        grouped[desc].drawingNos.push(item.drawingNo);
+        grouped[desc].items.push(item);
       });
 
       const pdfTableHeaders = [
         ["REV. REMARK", "SHEET TITLE", "SHEET NAME", "SHEET QTY"],
       ];
-      const pdfTableData = Object.entries(grouped).map(([desc, drawingNos]) => [
-        "ISSUED FOR APPROVAL",
-        desc,
-        drawingNos.join(", "),
-        drawingNos.length,
-      ]);
+      const pdfTableData = Object.entries(grouped).map(([desc, { drawingNos, items }]) => {
+        const remark = items[0]?.remark || "";
+        const totalItemQty = items.reduce((sum, it) => sum + (Number(it.itemQty) || 0), 0);
+        return [
+          remark,
+          desc,
+          drawingNos.join(", "),
+          totalItemQty,
+        ];
+      });
 
       autoTable(doc, {
         startY: tableStartY,

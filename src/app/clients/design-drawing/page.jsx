@@ -139,15 +139,21 @@ const DesignDrawingPage = () => {
             }
           }
 
-          // Client user: only their client projects
+          // Client user: only projects assigned to them (clientPm === user.id)
           if (type.includes('client') && me.client && me.client.id) {
             const clientId = me.client.id;
             setCurrentClientName(me.client.name || '');
             try {
               const pr = await fetch(`/api/projects?clientId=${clientId}`);
               if (!pr.ok) return;
-              const projData = await pr.json();
-              setProjects(Array.isArray(projData) ? projData : []);
+              let projData = await pr.json();
+              // Filter to only projects where this user is the client PM
+              const uid = Number(me.id);
+              projData = (Array.isArray(projData) ? projData : []).filter((p) => {
+                const pm = p?.clientPm ?? p?.clientPM ?? p?.clientpm ?? p?.client_pm;
+                return pm != null && Number(pm) === uid;
+              });
+              setProjects(projData);
             } catch (e) {
               // ignore
             }

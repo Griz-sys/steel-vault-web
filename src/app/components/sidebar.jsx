@@ -134,10 +134,7 @@ export default function Sidebar({ initialUserType = null }) {
             label="Design Drawing"
             href="/clients/design-drawing"
           />
-          <SidebarItem
-            label="View Files"
-            href="/clients/view-files"
-          />
+          
         </CollapsibleGroup>
       )}
 
