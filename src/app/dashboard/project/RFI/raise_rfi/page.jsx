@@ -1,10 +1,5 @@
-import React from 'react'
-import RaiseRFIForm from '../../../../components/ProjectComponent/rfi/RaiseRFIForm'
+import EmployeeRFIPage from '../../../../components/ProjectComponent/rfi/EmployeeRFIPage'
 
-const raiseRfiPage = () => {
-  return (
-    <RaiseRFIForm />
-  )
+export default function RaiseRfiPage() {
+  return <EmployeeRFIPage />
 }
-
-export default raiseRfiPage

@@ -37,6 +37,7 @@ import useDrawingStore from "../../../../src/stores/useDrawingStore";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { useRouter } from "next/navigation";
+import { Loader2, Upload, Zap, CheckCircle2, RefreshCw, XCircle, Clock } from "lucide-react";
 
 const TransmittalForm = () => {
   // Zustand store
@@ -2787,10 +2788,10 @@ const TransmittalForm = () => {
       {isPublishing && (
         <div className="mt-4 p-4 bg-gray-50 rounded-lg border">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-700">
-              {uploadPhase === "processing" ? "📋 Processing..." :
-               uploadPhase === "uploading" ? "📤 Uploading Files" :
-               "🚀 Publishing"}
+            <span className="text-sm font-medium text-gray-700 flex items-center gap-2">
+              {uploadPhase === "processing" ? <><Loader2 className="animate-spin w-4 h-4" /> Processing...</> :
+               uploadPhase === "uploading" ? <><Upload className="w-4 h-4" /> Uploading Files</> :
+               <><Zap className="w-4 h-4" /> Publishing</>}
             </span>
             <span className="text-sm text-gray-600">
               {uploadPhase === "uploading" && totalFiles > 0 ? 
@@ -2823,10 +2824,10 @@ const TransmittalForm = () => {
                     job.status === 'failed' ? 'bg-red-100 text-red-700' :
                     'bg-gray-100 text-gray-700'
                   }`}>
-                    {job.status === 'succeeded' ? '✅' :
-                     job.status === 'running' ? '🔄' :
-                     job.status === 'failed' ? '❌' :
-                     '⏳'}
+                    {job.status === 'succeeded' ? <CheckCircle2 className="w-3.5 h-3.5" /> :
+                     job.status === 'running' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> :
+                     job.status === 'failed' ? <XCircle className="w-3.5 h-3.5" /> :
+                     <Clock className="w-3.5 h-3.5" />}
                   </span>
                 </div>
               ))}

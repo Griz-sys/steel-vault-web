@@ -1,10 +1,5 @@
-import React from 'react'
-import ViewRFI from '../../../../components/ProjectComponent/rfi/ViewRFI'
+import EmployeeRFIPage from '../../../../components/ProjectComponent/rfi/EmployeeRFIPage'
 
-const viewRfiPage = () => {
-  return (
-    <ViewRFI />
-  )
+export default function ViewRfiPage() {
+  return <EmployeeRFIPage />
 }
-
-export default viewRfiPage

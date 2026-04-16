@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Loader2 } from "lucide-react";
 
 const CompleteLog = () => {
   const router = useRouter();
@@ -356,7 +357,7 @@ const CompleteLog = () => {
         >
           {loading ? (
             <>
-              <span className="animate-spin">⏳</span>
+              <Loader2 className="animate-spin w-4 h-4" />
               Generating...
             </>
           ) : (

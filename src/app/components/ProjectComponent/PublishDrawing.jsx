@@ -6,6 +6,7 @@ import useDrawingStore from "../../../stores/useDrawingStore";
 import * as XLSX from "xlsx";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
+import { Loader2 } from "lucide-react";
 
 /* ================= Helpers & Constants (plain JS, no TS types) ================= */
 
@@ -2275,7 +2276,7 @@ const PublishDrawing = () => {
                   )}
                   {excelProcessing && (
                     <div className="text-sm text-blue-600 flex items-center gap-2">
-                      <span className="animate-spin">⏳</span>
+                      <Loader2 className="animate-spin w-4 h-4" />
                       {excelProcessingStatus || "Processing..."}
                     </div>
                   )}

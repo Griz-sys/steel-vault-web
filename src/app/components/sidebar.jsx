@@ -134,6 +134,10 @@ export default function Sidebar({ initialUserType = null }) {
             label="Design Drawing"
             href="/clients/design-drawing"
           />
+          <SidebarItem
+            label="RFI"
+            href="/dashboard/clients/rfi"
+          />
           
         </CollapsibleGroup>
       )}
@@ -160,6 +164,10 @@ export default function Sidebar({ initialUserType = null }) {
             <SidebarItem
               label="Publish Drawings"
               href="/dashboard/project/project/publish_drawings"
+            />
+            <SidebarItem
+              label="RFI"
+              href="/dashboard/project/RFI/raise_rfi"
             />
             
           

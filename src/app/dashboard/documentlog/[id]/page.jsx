@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import TableComponent from "@/app/components/Table";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
+import { Loader2 } from "lucide-react";
 export default function DocumentLogPage() {
   const { id } = useParams();
   const router = useRouter();
@@ -450,7 +451,7 @@ export default function DocumentLogPage() {
         >
           {completeLogLoading ? (
             <>
-              <span className="animate-spin">⏳</span>
+              <Loader2 className="animate-spin w-4 h-4" />
               Generating...
             </>
           ) : (
