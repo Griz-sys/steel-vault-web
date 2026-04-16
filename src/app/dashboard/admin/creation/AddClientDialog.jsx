@@ -181,7 +181,7 @@ export function AddClientDialog({
                   <input name="name" value={form.name} onChange={handleChange} required className="w-full px-3 py-2 border rounded" />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-600 mb-1">Email</label>
+                  <label className="block text-xs text-gray-600 mb-1">Website</label>
                   <input name="email" value={form.email} onChange={handleChange} className="w-full px-3 py-2 border rounded" />
                 </div>
               </div>

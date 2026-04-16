@@ -34,18 +34,37 @@ export default function ClientRFIPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  const [user, setUser] = useState(null);
 
   // Respond form
   const [answer, setAnswer] = useState("");
   const [responseFile, setResponseFile] = useState(null);
 
-  // Load all projects for this client PM
+  // Load projects assigned to current client PM
   useEffect(() => {
     const load = async () => {
       try {
         setLoadingProjects(true);
+        
+        // Get current user info
+        const userRes = await fetch("/api/users/me");
+        const userData = userRes.ok ? await userRes.json() : null;
+        setUser(userData);
+        
+        // Get all projects
         const res = await fetch("/api/projects");
-        const data = res.ok ? await res.json() : [];
+        let data = res.ok ? await res.json() : [];
+        
+        // Filter projects assigned to this client PM
+        if (userData && userData.id) {
+          const uid = Number(userData.id);
+          data = (Array.isArray(data) ? data : []).filter(p => {
+            // Support numeric or string stored clientPm
+            const pm = p?.clientPm ?? p?.clientPM ?? p?.clientpm ?? p?.client_pm;
+            return pm != null && Number(pm) === uid;
+          });
+        }
+        
         setProjects(Array.isArray(data) ? data : []);
       } catch {
         setProjects([]);

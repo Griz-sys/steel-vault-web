@@ -92,9 +92,9 @@ export default function CreateClient() {
           />
         </div>
         <div>
-          <label className="block font-medium mb-1">Email</label>
+          <label className="block font-medium mb-1">Website</label>
           <input
-            type="email"
+            type="url"
             name="email"
             value={clientDetails.email}
             onChange={handleDetailChange}

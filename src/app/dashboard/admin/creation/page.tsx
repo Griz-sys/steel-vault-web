@@ -81,7 +81,7 @@ function ViewUserPassword({ viewItem, userId }) {
       </p>
       {viewItem.item?.email && (
         <p>
-          <span className="font-semibold">Email:</span> {viewItem.item.email}
+          <span className="font-semibold">Website:</span> {viewItem.item.email}
         </p>
       )}
       {viewItem.item?.contactNo && (
@@ -683,7 +683,7 @@ export default function AdminConsole() {
                   </p>
                   {viewItem.item?.email && (
                     <p>
-                      <span className="font-semibold">Email:</span>{" "}
+                      <span className="font-semibold">Website:</span>{" "}
                       {viewItem.item.email}
                     </p>
                   )}

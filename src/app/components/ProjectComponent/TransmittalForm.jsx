@@ -364,6 +364,7 @@ const TransmittalForm = () => {
       sheetSize: mmToInches(d.sheetSize || d.sheet_size) || "11\"x17\"",
       itemQty: d.assy_qty ?? d.sheetQty ?? d.itemQty ?? "-", // Read from Excel QTY column, fallback to "-"
       finish: d.finish || "", // Finish from Excel column
+      revRemark: d.rev_remark || d.revRemark || d.revRemarks || "", // Rev remark from Excel column
       attachedPdfs: d.attachedPdfs || [],
       category: typeof d.category === 'string' ? d.category.trim() : (d.category || ""), // For ZIP folder - properly trim Excel category
     };
@@ -2372,21 +2373,25 @@ const TransmittalForm = () => {
       });
       setShowPublishModal(true);
 
-      // Mandatory email notification to TL and Client PM, plus optional CC
-      const toRecipients = String(autoToEmails || "").trim();
-      const ccRecipients = String(ccEmails || "").trim();
-      
-      if (!toRecipients) {
-        alert("Cannot publish: No email addresses found for TL or Client PM. Please ensure project has assigned TL and Client PM with email addresses.");
-        setPublishResult({ success: false, error: "Missing TL/Client PM email addresses" });
-        setShowPublishModal(true);
-        return;
-      }
+      // Send email only if checkbox is enabled
+      if (sendEmail) {
+        // Mandatory email notification to TL and Client PM, plus optional CC
+        const toRecipients = String(autoToEmails || "").trim();
+        const ccRecipients = String(ccEmails || "").trim();
+        
+        if (!toRecipients) {
+          alert(
+            "Cannot publish: No email addresses found for TL or Client PM. Please ensure project has assigned TL and Client PM with email addresses."
+          );
+          setPublishResult({ success: false, error: "Missing TL/Client PM email addresses" });
+          setShowPublishModal(true);
+          return;
+        }
 
-      // Combine TO and CC for sending
-      const allRecipients = [toRecipients, ccRecipients].filter(Boolean).join("; ");
-      
-      try {
+        // Combine TO and CC for sending
+        const allRecipients = [toRecipients, ccRecipients].filter(Boolean).join("; ");
+        
+        try {
         let clientNameSafe = undefined;
         try {
           const cres = await fetch("/api/clients", { cache: "no-store" });
@@ -2456,6 +2461,7 @@ const TransmittalForm = () => {
         }));
         alert(`Failed to send email: ${msg}`);
       }
+      } // end if (sendEmail)
     } catch (e) {
       console.error("Publish failed:", e);
       let errorMessage = e?.message || String(e);

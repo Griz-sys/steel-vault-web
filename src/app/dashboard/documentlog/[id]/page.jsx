@@ -14,6 +14,7 @@ export default function DocumentLogPage() {
   const [downloadProgress, setDownloadProgress] = useState({}); // { [rowId]: percent }
   const [completeLogLoading, setCompleteLogLoading] = useState(false);
   const [completeLogError, setCompleteLogError] = useState(null);
+  const [project, setProject] = useState(null);
   const progressTimeouts = useRef({});
 
   useEffect(() => {
@@ -88,6 +89,23 @@ export default function DocumentLogPage() {
       }
     }
     if (id) fetchLogs();
+  }, [id]);
+
+  // Fetch project details for the heading
+  useEffect(() => {
+    async function fetchProject() {
+      try {
+        const res = await fetch("/api/projects");
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          const proj = data.find((p) => String(p.id) === String(id));
+          if (proj) setProject(proj);
+        }
+      } catch (e) {
+        console.error("Failed to fetch project:", e);
+      }
+    }
+    if (id) fetchProject();
   }, [id]);
 
   const headers = [
@@ -443,7 +461,12 @@ export default function DocumentLogPage() {
   return (
     <div className="p-6">
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold">Document Log for Project {id}</h2>
+        <h2 className="text-xl font-bold">
+          {project 
+            ? `${project.solProjectNo} - ${project.name} (${project.clientProjectNo || project.ClientprojectNo || 'N/A'})`
+            : `Document Log for Project ${id}`
+          }
+        </h2>
         <button
           onClick={handleDownloadCompleteLog}
           disabled={completeLogLoading}
