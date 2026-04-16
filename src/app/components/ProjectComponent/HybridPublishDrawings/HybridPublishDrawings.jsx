@@ -5,23 +5,29 @@ import useDrawingStore from '../../../../stores/useDrawingStore';
 import { useRouter } from 'next/navigation';
 
 
-const mmToASize = (val) => {
+const mmToInches = (val) => {
   if (!val) return '';
   const s = String(val).trim().toUpperCase();
-  if (/^A[0-4]$/.test(s)) return s;
+  const convertDim = (mm) => {
+    const n = Number(mm);
+    if (isNaN(n)) return null;
+    if (n >= 870 && n <= 930) return '36"';
+    if (n >= 570 && n <= 680) return '24"';
+    if (n >= 420 && n <= 480) return '18"';
+    if (n >= 390 && n <= 450) return '17"';
+    if (n >= 240 && n <= 300) return '11"';
+    if (n >= 180 && n <= 240) return '8.5"';
+    return null;
+  };
   const match = s.match(/^(\d+)\s*[X×]\s*(\d+)$/);
-  if (!match) return s;
-  const w = Number(match[1]), h = Number(match[2]);
-  const sizes = [
-    { name: 'A4', pairs: [[210,297],[297,210]] },
-    { name: 'A3', pairs: [[297,420],[420,297]] },
-    { name: 'A2', pairs: [[420,594],[594,420]] },
-    { name: 'A1', pairs: [[594,841],[841,594]] },
-    { name: 'A0', pairs: [[841,1189],[1189,841]] },
-  ];
-  for (const size of sizes)
-    for (const [sw, sh] of size.pairs)
-      if (Math.abs(w - sw) <= 5 && Math.abs(h - sh) <= 5) return size.name;
+  if (match) {
+    const w = convertDim(match[1]);
+    const h = convertDim(match[2]);
+    if (w && h) return `${w}x${h}`;
+    if (w || h) return `${w || match[1]}x${h || match[2]}`;
+  }
+  const single = convertDim(s);
+  if (single) return single;
   return s;
 };
 
@@ -196,7 +202,7 @@ const handleNextClick = () => {
         dateSentForApproval: isAlphaRev ? today : (d.approvalDate || ''),
         bfaDate: d.bfaDate || '',
         rev: rev,
-        sheetSize: mmToASize(d.sheetSize) || '-',
+        sheetSize: mmToInches(d.sheetSize) || '-',
         detailer: d.detailer || '-',
         checker: d.checker || '-',
         attachedPdfs: d.attachedPdfs || [],
@@ -204,10 +210,27 @@ const handleNextClick = () => {
         assy_qty: d.assy_qty ?? null, // Preserve item qty from Excel
         finish: d.finish || '', // Preserve finish from Excel
         rev_remark: d.rev_remark || '', // Preserve rev remark from Excel
+        remark: d.remark || d.status || '', // Excel 'Remarks' column is stored as 'status' by the parser
       };
     });
 
     setMappedDrawings(enrichedDrawings);
+
+    // Auto-void rows where any attached PDF filename contains [VOID] (case-insensitive)
+    const autoVoided = new Set();
+    enrichedDrawings.forEach((drawing, idx) => {
+      const hasVoidFile = (drawing.attachedPdfs || []).some(
+        (f) => f?.name && f.name.toUpperCase().includes('[VOID]')
+      );
+      if (hasVoidFile) autoVoided.add(idx);
+    });
+    if (autoVoided.size > 0) {
+      setVoidedRows(prev => {
+        const merged = new Set(prev);
+        autoVoided.forEach(idx => merged.add(idx));
+        return merged;
+      });
+    }
   }, [approvedDrawings]);
   // --- MODIFICATION ENDS HERE ---
 

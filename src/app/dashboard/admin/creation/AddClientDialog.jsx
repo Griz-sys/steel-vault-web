@@ -197,12 +197,12 @@ export function AddClientDialog({
                 </div>
               </div>
 
-              <div>
+              {/* <div>
                 <label className="inline-flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={showAdvanced} onChange={(e) => setShowAdvanced(e.target.checked)} />
                   <span>Show configuration</span>
                 </label>
-              </div>
+              </div> */}
 
               {showAdvanced && (
                 <div className="p-3 border rounded space-y-3">

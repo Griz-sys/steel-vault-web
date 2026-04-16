@@ -2,6 +2,32 @@
 
 import React, { useRef, useState, useCallback, useEffect } from "react";
 import * as XLSX from "xlsx";
+
+const mmToInches = (val) => {
+  if (!val) return '';
+  const s = String(val).trim().toUpperCase();
+  const convertDim = (mm) => {
+    const n = Number(mm);
+    if (isNaN(n)) return null;
+    if (n >= 870 && n <= 930) return '36"';
+    if (n >= 570 && n <= 680) return '24"';
+    if (n >= 420 && n <= 480) return '18"';
+    if (n >= 390 && n <= 450) return '17"';
+    if (n >= 240 && n <= 300) return '11"';
+    if (n >= 180 && n <= 240) return '8.5"';
+    return null;
+  };
+  const match = s.match(/^(\d+)\s*[X×]\s*(\d+)$/);
+  if (match) {
+    const w = convertDim(match[1]);
+    const h = convertDim(match[2]);
+    if (w && h) return `${w}x${h}`;
+    if (w || h) return `${w || match[1]}x${h || match[2]}`;
+  }
+  const single = convertDim(s);
+  if (single) return single;
+  return s;
+};
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
@@ -30,6 +56,7 @@ const TransmittalForm = () => {
     sequenceNo,
     transmittalName,
     submittalName,
+    completeName,
     zipName,
     generateLogName,
     clearLogName,
@@ -61,6 +88,7 @@ const TransmittalForm = () => {
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
   const [solTlEmail, setSolTlEmail] = useState("");
+  const [sendEmail, setSendEmail] = useState(true);
 
   // Fixed layout grid for jsPDF Letter of Transmittal (A4 portrait)
   const LEFT_X = 40;
@@ -328,17 +356,19 @@ const TransmittalForm = () => {
       dateSentForFab: isNumericRev
         ? today
         : normalizeToMmDdYyyy(d.fabDate || d.dateSentForFab || ""),
-      remark: d.remark || (d.void ? "For Approval [VOID]" : "For Approval"),
+      remark: (() => { const base = d.remark || d.status || ""; return d.void ? [base, "[VOID]"].filter(Boolean).join(" ") : base; })(),
       void: d.void || false,
       detailer: d.detailer || "AHE",
       checker: d.checker || "SOH",
-      sheetSize: d.sheetSize || d.sheet_size || "11x17", // Use actual sheet size from drawing, fallback to 11x17
-      itemQty: d.assy_qty ?? d.sheetQty ?? d.itemQty ?? 1, // Read from Excel QTY column, fallback to 1
+      sheetSize: mmToInches(d.sheetSize || d.sheet_size) || "11\"x17\"",
+      itemQty: d.assy_qty ?? d.sheetQty ?? d.itemQty ?? "-", // Read from Excel QTY column, fallback to "-"
       finish: d.finish || "", // Finish from Excel column
       attachedPdfs: d.attachedPdfs || [],
       category: typeof d.category === 'string' ? d.category.trim() : (d.category || ""), // For ZIP folder - properly trim Excel category
     };
   });
+  
+
 
   // Helper: classify a revision into transmittal categories
   //  - "0"        -> NEW ITEM FOR FAB (numeric new for fabrication)
@@ -637,11 +667,11 @@ const TransmittalForm = () => {
           src.date_sent_for_approval || d.dateSentForApproval || null,
         date_sent_for_fab_field:
           src.date_sent_for_fab_field || d.dateSentForFab || null,
-        remark: src.remark || src.status || d.remark || "",
+        remark: d.remark || src.remark || src.status || "",
         mod: src.mod || src.modBy || src.modeler || "",
         det: src.det || src.detailer || d.detailer || "",
         chk: src.chk || src.checker || d.checker || "",
-        sheet_size: src.sheet_size || src.sheetSize || "", // Don't use raw Excel d.sheetSize for folder structure
+        sheet_size: mmToInches(src.sheet_size || src.sheetSize || d.sheetSize || "") || "",
         rev_remark: src.rev_remark || src.revRemarks || "",
       };
     });
@@ -871,7 +901,7 @@ const TransmittalForm = () => {
         const mod = row.mod || row.modBy || row.modeler || "";
         const det = row.det || row.detailer || "";
         const chk = row.chk || row.checker || "";
-        const sheetSize = row.sheet_size || row.sheetName || row.sheetSize || "";
+        const sheetSize = mmToInches(row.sheet_size || row.sheetName || row.sheetSize || "") || "";
         const revRemark = row.rev_remark || row.revRemarks || "";
 
         const added = ws.addRow([
@@ -956,11 +986,11 @@ const TransmittalForm = () => {
           src.date_sent_for_approval || d.dateSentForApproval || null,
         date_sent_for_fab_field:
           src.date_sent_for_fab_field || d.dateSentForFab || null,
-        remark: src.remark || src.status || d.remark || "",
+        remark: d.remark || src.remark || src.status || "",
         mod: src.mod || src.modBy || src.modeler || "",
         det: src.det || src.detailer || d.detailer || "",
         chk: src.chk || src.checker || d.checker || "",
-        sheet_size: src.sheet_size || src.sheetSize || "", // Don't use raw Excel d.sheetSize for folder structure
+        sheet_size: mmToInches(src.sheet_size || src.sheetSize || d.sheetSize || "") || "",
         rev_remark: src.rev_remark || src.revRemarks || "",
       };
     });
@@ -1124,7 +1154,7 @@ const TransmittalForm = () => {
         const mod = row.mod || row.modBy || row.modeler || "";
         const det = row.det || row.detailer || row.detailer_name || "";
         const chk = row.chk || row.checker || "";
-        const sheetSize = row.sheet_size || row.sheetName || row.sheetSize || "";
+        const sheetSize = mmToInches(row.sheet_size || row.sheetName || row.sheetSize || "") || "";
         const revRemark = row.rev_remark || row.revRemarks || "";
 
         const added = ws.addRow([
@@ -1198,17 +1228,23 @@ const TransmittalForm = () => {
     }
 
     // 2) Any unmatched files -> Other/ at ZIP root (with console warning)
-    const unmatchedNames = [];
+    // Only create the Other folder if there are actually unmatched files
+    const unmatchedFiles = [];
     if (files.length) {
-      const otherFolder = zip.folder("Other");
       files.forEach((f, idx) => {
         if (!usedIndices.has(idx)) {
-          otherFolder.file(f.name, f.file);
-          unmatchedNames.push(f.name);
+          unmatchedFiles.push(f);
         }
       });
     }
-    if (unmatchedNames.length) {
+    
+    // Only create "Other" folder if there are unmatched files
+    if (unmatchedFiles.length) {
+      const otherFolder = zip.folder("Other");
+      unmatchedFiles.forEach((f) => {
+        otherFolder.file(f.name, f.file);
+      });
+      const unmatchedNames = unmatchedFiles.map(f => f.name);
       console.warn(
         "Some files did not match any folderStructure rule. Placed under Other/:",
         unmatchedNames
@@ -1226,7 +1262,7 @@ const TransmittalForm = () => {
       zip.file(`${safeBase}_Submittal_Log.xlsx`, submittalBlob);
     }
 
-    if (completeLogEnabled) {
+    if (completeName) {
       const completeBlob = await createCompleteLogBlob(projectIdNum, pkgIdResolved);
       zip.file(`${safeBase}_Complete_Log.xlsx`, completeBlob);
     }
@@ -1436,8 +1472,8 @@ const TransmittalForm = () => {
       ["REV. REMARK", "SHEET TITLE", "SHEET NAME", "SHEET QTY"],
     ];
     const pdfTableData = Object.entries(grouped).map(([desc, { drawingNos, items }]) => {
-      const remark = items[0]?.remark || "";
-      const totalItemQty = items.reduce((sum, it) => sum + (Number(it.itemQty) || 0), 0);
+      const remark = items[0]?.revRemark || "";
+      const totalItemQty = items.length; // Count number of files, not sum of itemQty
       return [
         remark,
         desc,
@@ -1824,11 +1860,11 @@ const TransmittalForm = () => {
               src.date_sent_for_approval || d.dateSentForApproval || null,
             date_sent_for_fab_field:
               src.date_sent_for_fab_field || d.dateSentForFab || null,
-            remark: src.remark || src.status || d.remark || "",
+            remark: d.void ? d.remark : (src.remark || src.status || d.remark || ""),
             mod: src.mod || src.modBy || src.modeler || "",
             det: src.det || src.detailer || d.detailer || "",
             chk: src.chk || src.checker || d.checker || "",
-            sheet_size: src.sheet_size || src.sheetSize || "", // Don't use raw Excel d.sheetSize for folder structure
+            sheet_size: mmToInches(src.sheet_size || src.sheetSize || d.sheetSize || "") || "",
             rev_remark: src.rev_remark || src.revRemarks || "",
           };
         })
@@ -2137,8 +2173,8 @@ const TransmittalForm = () => {
         ["REV. REMARK", "SHEET TITLE", "SHEET NAME", "SHEET QTY"],
       ];
       const pdfTableData = Object.entries(grouped).map(([desc, { drawingNos, items }]) => {
-        const remark = items[0]?.remark || "";
-        const totalItemQty = items.reduce((sum, it) => sum + (Number(it.itemQty) || 0), 0);
+        const remark = items[0]?.revRemark || "";
+        const totalItemQty = items.length; // Count number of files, not sum of itemQty
         return [
           remark,
           desc,
@@ -2517,8 +2553,9 @@ const TransmittalForm = () => {
         <div>
           <label>Complete Name:</label>
           <input
-            ref={completeNameRef}
-            className="border w-full px-2 py-1 rounded"
+            value={completeName}
+            readOnly
+            className="border w-full px-2 py-1 rounded bg-gray-100"
           />
         </div>
       </div>
@@ -2562,7 +2599,9 @@ const TransmittalForm = () => {
                 <td className="p-2 text-center">{item.dateSentForApproval}</td>
                 <td className="p-2 text-center">{item.dateReceivedBFA}</td>
                 <td className="p-2 text-center">{item.dateSentForFab}</td>
-                <td className="p-2">{item.remark}</td>
+                <td className="p-2">
+                  {item.remark || "-"}
+                </td>
                 <td className="p-2 text-center">{item.detailer}</td>
                 <td className="p-2 text-center">{item.checker}</td>
                 <td className="p-2 text-center">{item.sheetSize}</td>
@@ -2613,7 +2652,11 @@ const TransmittalForm = () => {
         <label className="flex items-center gap-1">
           <input
             type="checkbox"
-            onChange={(e) => setCompleteLogEnabled(e.target.checked)}
+            onChange={(e) =>
+              e.target.checked
+                ? generateLogName("complete")
+                : clearLogName("complete")
+            }
           />{" "}
           Complete Log
         </label>
@@ -2648,6 +2691,17 @@ const TransmittalForm = () => {
               <input
                 type="checkbox"
                 className="h-4 w-4"
+                checked={sendEmail}
+                onChange={(e) => setSendEmail(e.target.checked)}
+              />
+              Send Email on Publish
+            </label>
+          </div>
+          <div>
+            <label className="text-sm flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
                 checked={useCustomSubject}
                 onChange={(e) => {
                   setUseCustomSubject(e.target.checked);
@@ -2657,6 +2711,7 @@ const TransmittalForm = () => {
                     setEmailSubject(template);
                   }
                 }}
+                disabled={!sendEmail}
               />
               Use custom subject
             </label>
@@ -2665,7 +2720,7 @@ const TransmittalForm = () => {
               onChange={(e) => setEmailSubject(e.target.value)}
               className="w-full border p-2 rounded mt-1 disabled:bg-gray-100 disabled:cursor-not-allowed"
               placeholder="Enter custom email subject (optional)"
-              disabled={!useCustomSubject}
+              disabled={!useCustomSubject || !sendEmail}
             />
           </div>
           <div>

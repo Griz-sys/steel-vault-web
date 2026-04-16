@@ -26,6 +26,7 @@ const useDrawingStore = create((set, get) => ({
   // ===== Log Name Fields =====
   transmittalName: '',
   submittalName: '',
+  completeName: '',
 
   // ===== Setters =====
   setProjectDetails: (name, no) => set({ projectName: name, projectNo: no }),
@@ -79,6 +80,7 @@ const useDrawingStore = create((set, get) => ({
   // ===== Log Name Logic =====
   setTransmittalName: (name) => set({ transmittalName: name }),
   setSubmittalName: (name) => set({ submittalName: name }),
+  setCompleteName: (name) => set({ completeName: name }),
 
   generateLogName: (type) => {
     const { projectName } = get();
@@ -92,6 +94,8 @@ const useDrawingStore = create((set, get) => ({
       set({ transmittalName: `${dateStr}_${projectName}_DrawingTransmittalLog` });
     } else if (type === 'submittal') {
       set({ submittalName: `${dateStr}_${projectName}_DrawingSubmittalLog` });
+    } else if (type === 'complete') {
+      set({ completeName: `${dateStr}_${projectName}_DrawingCompleteLog` });
     }
   },
 
@@ -100,6 +104,8 @@ const useDrawingStore = create((set, get) => ({
       set({ transmittalName: '' });
     } else if (type === 'submittal') {
       set({ submittalName: '' });
+    } else if (type === 'complete') {
+      set({ completeName: '' });
     }
   },
 
@@ -167,6 +173,7 @@ const useDrawingStore = create((set, get) => ({
       zipName: '',
       transmittalName: '',
       submittalName: '',
+      completeName: '',
     }),
 }));
 
