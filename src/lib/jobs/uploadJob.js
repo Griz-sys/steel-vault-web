@@ -10,20 +10,76 @@ const BUCKET_NAME = getBucketName();
 export async function handleUploadJob(job, prisma) {
   const payload = job.payload || {};
   const { 
-    fileBase64, 
+    storagePath, // File already uploaded to cloud storage
+    fileBase64,  // Legacy: file content as base64 (fallback)
     fileName, 
     contentType, 
     clientId, 
     projectId, 
     packageId, 
     packageName,
-    subFolder, // e.g., 'design-drawings', '3d-models', 'extras'
+    subFolder,
     logType = 'EMPLOYEE_UPLOAD',
-    fileType // for categorization (e.g., 'Extra', '3D Model', 'Design Drawing')
+    fileType,
+    fileSize = 0,
   } = payload;
 
-  if (!fileBase64 || !fileName) {
-    throw new Error('fileBase64 and fileName are required');
+  if (!fileName) {
+    throw new Error('fileName is required');
+  }
+
+  // If we have a storagePath, file is already uploaded - just log it
+  if (storagePath) {
+    const cleanClientId = typeof clientId === 'string' ? parseInt(clientId, 10) : Number(clientId);
+    const cleanProjectId = typeof projectId === 'string' ? parseInt(projectId, 10) : Number(projectId);
+    const cleanPackageId = packageId != null ? (typeof packageId === 'string' ? parseInt(packageId, 10) : Number(packageId)) : null;
+
+    // Create DocumentLog entry for already-uploaded file
+    let record;
+    try {
+      const issueDate = new Date().toISOString().split('T')[0];
+      record = await prisma.documentLog.create({
+        data: {
+          fileName,
+          clientId: cleanClientId,
+          projectId: BigInt(cleanProjectId),
+          storagePath: storagePath,
+          size: fileSize || 0,
+          logType: logType || 'EMPLOYEE_UPLOAD',
+          issueDate: new Date(issueDate),
+        },
+      });
+    } catch (e) {
+      console.error('Failed to create DocumentLog:', e);
+      throw new Error(`Failed to log upload: ${e.message}`);
+    }
+
+    function serializeForJson(value) {
+      if (value instanceof Date) return value.toISOString();
+      if (typeof value === 'bigint') return value.toString();
+      if (Array.isArray(value)) return value.map(serializeForJson);
+      if (value && typeof value === 'object') {
+        const out = {};
+        for (const k of Object.keys(value)) out[k] = serializeForJson(value[k]);
+        return out;
+      }
+      return value;
+    }
+
+    return {
+      success: true,
+      objectPath: storagePath,
+      storagePath: storagePath,
+      fileName,
+      size: fileSize,
+      record: serializeForJson(record),
+      message: `File upload logged successfully for ${storagePath}`,
+    };
+  }
+
+  // Fallback: Legacy base64 handling (for compatibility)
+  if (!fileBase64) {
+    throw new Error('Either storagePath or fileBase64 is required');
   }
 
   if (!BUCKET_NAME) {
@@ -84,7 +140,7 @@ export async function handleUploadJob(job, prisma) {
 
   // Convert base64 to buffer and create readable stream
   const fileBuffer = Buffer.from(fileBase64, 'base64');
-  const fileSize = fileBuffer.length;
+  const calculatedFileSize = fileBuffer.length;
   const nodeStream = Readable.from(fileBuffer);
 
   // Check if file already exists
@@ -106,10 +162,10 @@ export async function handleUploadJob(job, prisma) {
   }
 
   const objectPath = destinationPath;
-  const storagePath = objectPath; // Store relative path, not provider-specific URI
+  // Use objectPath directly - don't redeclare storagePath (already in destructure)
 
   // Clamp file size for Prisma Int field
-  let normSize = fileSize;
+  let normSize = calculatedFileSize;
   const INT_MAX = 2147483647;
   if (normSize > INT_MAX) normSize = INT_MAX;
 
@@ -170,7 +226,7 @@ export async function handleUploadJob(job, prisma) {
     objectPath,
     storagePath,
     fileName,
-    size: fileSize,
+    size: calculatedFileSize,
     record: serializeForJson(record),
     message: `File uploaded successfully to ${objectPath}`,
   };

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
+import { cloudStorage } from "@/lib/cloudStorageService.js";
+import { Readable } from "stream";
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,25 +38,64 @@ export async function POST(req) {
         return NextResponse.json({ error: "No file provided" }, { status: 400 });
       }
 
-      // Convert file to base64 for job payload
+      // For large files (ZIP, etc), upload directly to cloud storage instead of base64
+      // Get file buffer
       const arrayBuffer = await file.arrayBuffer();
-      const fileBase64 = Buffer.from(arrayBuffer).toString('base64');
+      const fileBuffer = Buffer.from(arrayBuffer);
+      const fileSize = fileBuffer.length;
 
-      // Enqueue upload job
+      // Determine storage path
+      const cleanClientId = typeof clientId === "string" ? parseInt(clientId, 10) : Number(clientId);
+      const cleanProjectId = typeof projectId === "string" ? parseInt(projectId, 10) : Number(projectId);
+      
+      // Get client for folder structure
+      const client = await prisma.client.findUnique({ where: { id: cleanClientId } });
+      if (!client) {
+        return NextResponse.json({ error: "Client not found" }, { status: 404 });
+      }
+
+      const clientNameSafe = String(client.name || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 80);
+      const clientFolder = `clients/${cleanClientId}-${clientNameSafe}`;
+      const projectFolder = `project-${cleanProjectId}`;
+      const storagePath = `${clientFolder}/${projectFolder}/uploads/${Date.now()}-${file.name}`;
+
+      // Upload file directly to cloud storage
+      try {
+        const nodeStream = Readable.from(fileBuffer);
+        await cloudStorage.uploadStream(storagePath, nodeStream, {
+          contentType: file.type || "application/octet-stream",
+          resumable: false,
+        });
+      } catch (uploadError) {
+        console.error("[upload] Failed to upload to cloud storage:", uploadError);
+        return NextResponse.json(
+          { error: "Failed to upload file to storage" },
+          { status: 500 }
+        );
+      }
+
+      // Enqueue upload-file job with storage path, NOT base64 file content
       const job = await prisma.job.create({
         data: {
           type: "upload-file",
           payload: {
-            fileBase64,
+            // Store only the path and metadata, NOT the entire file
+            storagePath,
             fileName: file.name,
             contentType: file.type || "application/octet-stream",
-            clientId,
-            projectId,
-            packageId,
+            clientId: cleanClientId,
+            projectId: cleanProjectId,
+            packageId: typeof packageId === "string" ? parseInt(packageId, 10) : packageId,
             packageName,
             logType,
             subFolder,
             fileType,
+            fileSize,
+            // DO NOT include fileBase64 - file is already in cloud storage
           },
         },
       });
