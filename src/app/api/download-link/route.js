@@ -23,9 +23,37 @@ export async function GET(req) {
       return NextResponse.json({ error: 'File not found' }, { status: 404 });
     }
 
-    const url = await cloudStorage.getSignedDownloadUrl(path, { expiresIn: 600 });
-    return NextResponse.redirect(url);
+    // Download the file content and serve it with a clean filename
+    const fileBuffer = await cloudStorage.downloadToBuffer(path);
+    
+    // Extract original filename from path (remove timestamp prefix)
+    // Files are stored as: .../uploads/1234567890-originalname.ext
+    // We want to download as: originalname.ext
+    const filename = path.split('/').pop() || 'download';
+    const cleanFilename = filename.replace(/^\d+-/, ''); // Remove leading timestamp and dash
+    
+    // Determine MIME type
+    const ext = cleanFilename.split('.').pop()?.toLowerCase();
+    let mimeType = 'application/octet-stream';
+    if (ext === 'pdf') mimeType = 'application/pdf';
+    else if (ext === 'zip') mimeType = 'application/zip';
+    else if (ext === 'xlsx') mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    else if (ext === 'xls') mimeType = 'application/vnd.ms-excel';
+    else if (ext === 'jpg' || ext === 'jpeg') mimeType = 'image/jpeg';
+    else if (ext === 'png') mimeType = 'image/png';
+    else if (ext === 'txt') mimeType = 'text/plain';
+    
+    return new NextResponse(fileBuffer, {
+      status: 200,
+      headers: {
+        'Content-Type': mimeType,
+        'Content-Length': fileBuffer.length,
+        'Content-Disposition': `attachment; filename="${cleanFilename}"`,
+        'Cache-Control': 'public, max-age=3600',
+      },
+    });
   } catch (e) {
-    return NextResponse.json({ error: e?.message || 'Failed to create download link' }, { status: 500 });
+    console.error('[download-link] error:', e);
+    return NextResponse.json({ error: e?.message || 'Failed to download file' }, { status: 500 });
   }
 }
