@@ -51,6 +51,9 @@ const normalizeItemCategoryLabel = (cat) => {
   if (!c) return "";
   const up = c.toUpperCase();
   if (up === "ALL") return "all";
+  // Special routing categories - exact match preserved
+  if (up === "VOID") return "void";
+  if (up === "HOLD") return "hold";
   // Direct codes
   if (up === "A") return "shop drawing";
   if (up === "G") return "erection drawing";

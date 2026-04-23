@@ -75,7 +75,30 @@ export async function handleParseExcel(job, prisma) {
   const rows = data.slice(headerIndex + 1).filter((row) => row.length);
   const parsed = rows.map((row, i) => {
     const rawQty = qtyIndex !== -1 ? row[qtyIndex] : undefined;
-    const parsedQty = rawQty != null && rawQty !== '' ? Number(rawQty) : null;
+    // If cell is empty, undefined, null, or empty string -> null
+    // If cell has "0" (string) -> convert to number 0
+    // If cell has numeric 0 from empty XLSX cell -> null
+    let parsedQty = null;
+    if (rawQty != null && rawQty !== '') {
+      const numVal = Number(rawQty);
+      // Only accept if: it's not NaN AND (it's not 0 OR the raw value was the string "0")
+      if (!isNaN(numVal) && (numVal !== 0 || rawQty === "0")) {
+        parsedQty = numVal;
+      }
+    }
+
+    const rawFinish = finishIndex !== -1 ? row[finishIndex] : undefined;
+    // Treat numeric 0 from empty cells as empty, but allow string "0"
+    let finish = '';
+    if (rawFinish != null && rawFinish !== '') {
+      const strVal = String(rawFinish).trim();
+      // If it's not numeric 0, or if raw value was string "0", keep it
+      const numVal = Number(rawFinish);
+      if (isNaN(numVal) || numVal !== 0 || rawFinish === "0") {
+        finish = strVal;
+      }
+    }
+
     return {
       id: `job-${job.id}-${i}`,
       slno: i + 1,
@@ -95,8 +118,8 @@ export async function handleParseExcel(job, prisma) {
       sheetSize: sheetSizeIndex !== -1 && row[sheetSizeIndex] != null
         ? String(row[sheetSizeIndex]).trim()
         : '',
-      assy_qty: !isNaN(parsedQty) && parsedQty !== null ? parsedQty : null,
-      finish: finishIndex !== -1 && row[finishIndex] != null ? String(row[finishIndex]).trim() : '',
+      assy_qty: parsedQty,
+      finish: finish,
       rev_remark: revRemarkIndex !== -1 && row[revRemarkIndex] != null ? String(row[revRemarkIndex]).trim() : '',
       view: "View",
       attachedPdfs: [],

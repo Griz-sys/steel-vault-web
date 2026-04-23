@@ -66,14 +66,14 @@ const useDrawingStore = create((set, get) => ({
   setZipName: (zip) => set({ zipName: zip }),
 
   updateZipName: () => {
-    const { projectName, sequenceNo, subItem1, subItem2 } = get();
+    const { projectNo, projectName, sequenceNo, subItem1, subItem2 } = get();
     const today = new Date();
     const dd = String(today.getDate()).padStart(2, '0');
     const mm = String(today.getMonth() + 1).padStart(2, '0');
     const yy = String(today.getFullYear()).slice(-2);
     const dateStr = `${mm}${dd}${yy}`;
 
-    const zip = `${dateStr}_${projectName}_${sequenceNo || ''}_${subItem1 || ''}_${subItem2 || ''}`;
+    const zip = `${dateStr}_${projectNo || ''}_${projectName}_${sequenceNo || ''}_${subItem1 || ''}_${subItem2 || ''}`;
     set({ zipName: zip });
   },
 

@@ -32,10 +32,11 @@ const mmToInches = (val) => {
 };
 
 const HybridPublishDrawings = () => {
-  const { approvedDrawings, projectName, projectNo, setSelectedDrawings, sequenceNo, subItem1, subItem2, zipName, setSequenceNo, setSubItem1, setSubItem2, updateZipName, generateLogName, clearLogName, transmittalName, submittalName } = useDrawingStore();
+  const { approvedDrawings, projectName, projectNo, setSelectedDrawings, sequenceNo, subItem1, subItem2, zipName, setSequenceNo, setSubItem1, setSubItem2, updateZipName, generateLogName, clearLogName, transmittalName, submittalName, setZipName } = useDrawingStore();
   const [mappedDrawings, setMappedDrawings] = useState([]);
   const [selectedRows, setSelectedRows] = useState(new Set());
   const [voidedRows, setVoidedRows] = useState(new Set());
+  const [heldRows, setHeldRows] = useState(new Set());
   const [showModal, setShowModal] = useState(false);
   const [modalFiles, setModalFiles] = useState([]);
   const [selectedModalFiles, setSelectedModalFiles] = useState(new Set());
@@ -50,6 +51,7 @@ const handleNextClick = () => {
     return {
       ...row,
       void: voidedRows.has(idx), // store void status in the row
+      hold: heldRows.has(idx),   // store hold status in the row
     };
   });
 
@@ -231,6 +233,22 @@ const handleNextClick = () => {
         return merged;
       });
     }
+
+    // Auto-hold rows where any attached PDF filename contains [HOLD] (case-insensitive)
+    const autoHeld = new Set();
+    enrichedDrawings.forEach((drawing, idx) => {
+      const hasHoldFile = (drawing.attachedPdfs || []).some(
+        (f) => f?.name && f.name.toUpperCase().includes('[HOLD]')
+      );
+      if (hasHoldFile) autoHeld.add(idx);
+    });
+    if (autoHeld.size > 0) {
+      setHeldRows(prev => {
+        const merged = new Set(prev);
+        autoHeld.forEach(idx => merged.add(idx));
+        return merged;
+      });
+    }
   }, [approvedDrawings]);
   // --- MODIFICATION ENDS HERE ---
 
@@ -355,8 +373,8 @@ const handleNextClick = () => {
                 <input type="text" className="input bg-gray-200" value={submittalName} readOnly />
               </div>
 
-              {/* Zip Name remains read-only */}
-              <InputField label="Zip Name:" value={zipName} onChange={()=>{}} readOnly />
+              {/* Zip Name remains editable */}
+              <InputField label="Zip Name:" value={zipName} onChange={(val) => setZipName(val)} />
             </div>
           </div>
         </div>
@@ -401,6 +419,30 @@ const handleNextClick = () => {
         >
           Unvoid Item
         </button>
+        <button
+          className="bg-amber-600 text-white px-4 py-2 rounded text-sm"
+          onClick={() => {
+            setHeldRows(prev => {
+              const updated = new Set(prev);
+              selectedRows.forEach(idx => updated.add(idx));
+              return updated;
+            });
+          }}
+        >
+          Hold Item
+        </button>
+        <button
+          className="bg-amber-600 text-white px-4 py-2 rounded text-sm"
+          onClick={() => {
+            setHeldRows(prev => {
+              const updated = new Set(prev);
+              selectedRows.forEach(idx => updated.delete(idx));
+              return updated;
+            });
+          }}
+        >
+          Unhold Item
+        </button>
         <span className="ml-auto text-sm text-gray-600">
           Selected: <span className="font-semibold text-gray-800">{selectedRows.size}</span> / {mappedDrawings.length}
         </span>
@@ -441,6 +483,7 @@ const handleNextClick = () => {
                 index={index}
                 isSelected={selectedRows.has(index)}
                 isVoided={voidedRows.has(index)}
+                isHeld={heldRows.has(index)}
                 onToggleSelection={toggleRowSelection}
                 onViewAttachment={() => openModal(drawing)}
               />
@@ -539,8 +582,8 @@ const handleNextClick = () => {
 };
 
 // Memoized TableRow component to prevent unnecessary re-renders
-const TableRow = React.memo(({ drawing, index, isSelected, isVoided, onToggleSelection, onViewAttachment }) => (
-  <tr className={`${isVoided ? 'bg-red-50' : ''} even:bg-gray-50`}>
+const TableRow = React.memo(({ drawing, index, isSelected, isVoided, isHeld, onToggleSelection, onViewAttachment }) => (
+  <tr className={`${isVoided ? 'bg-red-50' : isHeld ? 'bg-amber-50' : ''} even:bg-gray-50`}>
     <td className="p-2 text-center">
       <input
         type="checkbox"
@@ -554,6 +597,11 @@ const TableRow = React.memo(({ drawing, index, isSelected, isVoided, onToggleSel
       {isVoided && (
         <span className=" px-2 py-0.5 rounded bg-red-400 text-white text-xs font-bold">
           [VOID]
+        </span>
+      )}
+      {isHeld && (
+        <span className="ml-1 px-2 py-0.5 rounded bg-amber-500 text-white text-xs font-bold">
+          [HOLD]
         </span>
       )}
     </td>
@@ -654,7 +702,7 @@ const LabeledDateUpdate = React.memo(({ label, value, onChange, onUpdate }) => (
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
-      <button className="btn-primary" type="button" onClick={onUpdate}>Update</button>
+      <button className="bg-teal-800 text-white px-4 py-2 rounded text-sm" type="button" onClick={onUpdate}>Update</button>
     </div>
   </div>
 ));

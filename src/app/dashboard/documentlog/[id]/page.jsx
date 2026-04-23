@@ -392,7 +392,7 @@ export default function DocumentLogPage() {
             row.description || row.title || row.item || row.desc || "";
           const drawingNo = row.drgNo || row.drawingNo || "";
           const assyQty =
-            typeof row.assy_qty === "number" ? row.assy_qty : row.assy_qty || "";
+            typeof row.assy_qty === "number" ? row.assy_qty : ""; // Keep empty if null/undefined
           const rev = row.revision || row.rev || "";
           const finish = row.finish || "";
           const dateApproval = formatDateDdmmyy(row.date_sent_for_approval);

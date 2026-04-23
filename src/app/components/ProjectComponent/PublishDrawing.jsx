@@ -172,20 +172,25 @@ const getLeadingToken = (name) => {
 //   701FR7-R0.pdf  -> "0"
 //   701FR7-R1.pdf  -> "1"
 //   701FR7-A.pdf   -> "A"
+//   CF1_RA [VOID].pdf -> "A" (ignores bracket content)
+//   c1_R2 [PART].pdf -> "2" (ignores bracket content)
 const extractRevisionFromFileName = (fileName) => {
   if (!fileName) return null;
   const base = fileName.replace(/\.[^.]+$/i, "");
 
-  // First, handle common shop-drawing pattern: "-R0", "-R1", etc. at the end
-  const rNumericMatch = base.match(/[-_]R(\d+)\s*$/i);
+  // First, remove everything inside brackets [] and trim spaces
+  const cleanBase = base.replace(/\[.*?\]/g, "").trim();
+
+  // Handle common shop-drawing pattern: "-R0", "-R1", etc. at the end
+  const rNumericMatch = cleanBase.match(/[-_]R(\d+)\s*$/i);
   if (rNumericMatch) {
     // Use just the numeric portion so it matches Excel rev values like "0", "1", ...
     return rNumericMatch[1];
   }
 
   // Fallback: scan from end to find the last alphabetic character
-  for (let i = base.length - 1; i >= 0; i--) {
-    const ch = base[i];
+  for (let i = cleanBase.length - 1; i >= 0; i--) {
+    const ch = cleanBase[i];
     if ((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z")) {
       return ch.toUpperCase();
     }

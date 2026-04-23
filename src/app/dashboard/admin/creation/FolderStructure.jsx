@@ -155,6 +155,8 @@ const FolderStructure = () => {
                 <option value="Shop Drawing">SHOP DRAWING</option>
                 <option value="Erection Drawing">ANCHOR BOLT & ERECTION DRAWINGS</option>
                 <option value="Part Drawing">PART DRAWING</option>
+                <option value="VOID">VOID</option>
+                <option value="HOLD">HOLD</option>
               </select>
 
               <label>Size</label>

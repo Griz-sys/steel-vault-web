@@ -90,6 +90,7 @@ const TransmittalForm = () => {
   const [emailBody, setEmailBody] = useState("");
   const [solTlEmail, setSolTlEmail] = useState("");
   const [sendEmail, setSendEmail] = useState(true);
+  const [transmittalRemark, setTransmittalRemark] = useState("");
 
   // Fixed layout grid for jsPDF Letter of Transmittal (A4 portrait)
   const LEFT_X = 40;
@@ -326,6 +327,12 @@ const TransmittalForm = () => {
         // Persist TL email separately for PDF header (dynamic, never hardcoded)
         setSolTlEmail(project.solTL?.email || "");
 
+        // Also populate coordinator/ATTN from clientPM name if ref is empty
+        if (coordinatorRef.current && !coordinatorRef.current.value) {
+          coordinatorRef.current.value =
+            project.clientPM?.name || project.clientPm?.name || "";
+        }
+
         if (emails.length > 0) {
           setAutoToEmails(emails.join("; "));
         }
@@ -357,13 +364,19 @@ const TransmittalForm = () => {
       dateSentForFab: isNumericRev
         ? today
         : normalizeToMmDdYyyy(d.fabDate || d.dateSentForFab || ""),
-      remark: (() => { const base = d.remark || d.status || ""; return d.void ? [base, "[VOID]"].filter(Boolean).join(" ") : base; })(),
+      remark: (() => {
+        const base = d.remark || d.status || "";
+        if (d.void && !base.toUpperCase().includes("[VOID]")) return [base, "[VOID]"].filter(Boolean).join(" ");
+        if (d.hold && !base.toUpperCase().includes("[HOLD]")) return [base, "[HOLD]"].filter(Boolean).join(" ");
+        return base;
+      })(),
       void: d.void || false,
+      hold: d.hold || false,
       detailer: d.detailer || "AHE",
       checker: d.checker || "SOH",
       sheetSize: mmToInches(d.sheetSize || d.sheet_size) || "11\"x17\"",
-      itemQty: d.assy_qty ?? d.sheetQty ?? d.itemQty ?? "-", // Read from Excel QTY column, fallback to "-"
-      finish: d.finish || "", // Finish from Excel column
+      itemQty: typeof d.assy_qty === "number" ? d.assy_qty : "-", // Show number or "-" if empty
+      finish: d.finish && d.finish.trim() ? d.finish : "-", // Show finish or "-" if empty
       revRemark: d.rev_remark || d.revRemark || d.revRemarks || "", // Rev remark from Excel column
       attachedPdfs: d.attachedPdfs || [],
       category: typeof d.category === 'string' ? d.category.trim() : (d.category || ""), // For ZIP folder - properly trim Excel category
@@ -439,12 +452,17 @@ const TransmittalForm = () => {
         if (!(f instanceof File)) return;
         const name = f.name || "";
         const ext = (name.split(".").pop() || "").toLowerCase();
+        // Route [VOID] and [HOLD] files to their own special folders
+        const nameUpper = name.toUpperCase();
+        let resolvedCategory = itemCategory;
+        if (nameUpper.includes("[VOID]") || d.void) resolvedCategory = "VOID";
+        else if (nameUpper.includes("[HOLD]") || d.hold) resolvedCategory = "HOLD";
         files.push({
           source: "Uploaded",
           file: f,
           name,
           extension: ext,
-          itemCategory,
+          itemCategory: resolvedCategory,
         });
       });
     });
@@ -559,7 +577,7 @@ const TransmittalForm = () => {
     const revision = row.revision || row.rev || row.rev_mark || "";
     const title = row.title || row.item || row.description || "";
     const sheetName = row.sheet_name || drawingNo || "";
-    const sheetQty = Number(row.assy_qty || row.sheetQty || 1) || 1;
+    const sheetQty = typeof row.assy_qty === "number" ? row.assy_qty : ""; // Keep empty if null/undefined
     const drawingType = row.category || row.drawingType || "";
     const status = row.status || "";
     // issuedFor is not a dedicated column; prefer rev_remark, then remark
@@ -625,11 +643,33 @@ const TransmittalForm = () => {
           projectId: String(projectIdNum),
           all: "1",
         });
-        const resAll = await fetch(`/api/project-drawings?${qpAll.toString()}`, {
-          cache: "no-store",
-        });
-        if (resAll.ok) {
-          rowsAll = (await resAll.json()) || [];
+        
+        // Add AbortController with 60 second timeout to prevent hanging
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 60000);
+        
+        try {
+          const resAll = await fetch(`/api/project-drawings?${qpAll.toString()}`, {
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          clearTimeout(timeoutId);
+          
+          if (resAll.ok) {
+            const text = await resAll.text();
+            if (text) {
+              rowsAll = JSON.parse(text) || [];
+            }
+          } else {
+            console.warn(`Failed to fetch drawings for Complete Log: ${resAll.status}`);
+          }
+        } catch (fetchErr) {
+          clearTimeout(timeoutId);
+          if (fetchErr.name === 'AbortError') {
+            console.error("Timeout fetching drawings for Complete Log (>60s)");
+          } else {
+            console.error("Failed to fetch drawings for Complete Log", fetchErr?.message || fetchErr);
+          }
         }
       }
     } catch (e) {
@@ -654,14 +694,25 @@ const TransmittalForm = () => {
       const rv = String(d.rev || "").trim();
       const key = `${dr}::${rv}`;
       const src = drawingMetaMap.get(key) || {};
+      const baseDesc = src.description || src.item || d.desc || "";
+      let description = baseDesc;
+      if (d.void && !baseDesc.toUpperCase().includes("[VOID]")) description = `${baseDesc} [VOID]`.trim();
+      else if (d.hold && !baseDesc.toUpperCase().includes("[HOLD]")) description = `${baseDesc} [HOLD]`.trim();
+      const base = d.remark || src.remark || src.status || "";
+      let remark = base;
+      if (d.void && !remark.toUpperCase().includes("[VOID]")) {
+        remark = [remark, "[VOID]"].filter(Boolean).join(" ");
+      } else if (d.hold && !remark.toUpperCase().includes("[HOLD]")) {
+        remark = [remark, "[HOLD]"].filter(Boolean).join(" ");
+      }
 
       return {
         drgNo: dr,
-        description: src.description || src.item || d.desc || "",
+        description: description,
         assy_qty:
           typeof src.assy_qty === "number"
             ? src.assy_qty
-            : d.itemQty ?? src.assy_qty ?? null,
+            : d.itemQty === "-" ? "" : d.itemQty ?? src.assy_qty ?? "",
         category: d.category,
         revision: rv,
         finish: src.finish || d.finish || "",
@@ -669,7 +720,7 @@ const TransmittalForm = () => {
           src.date_sent_for_approval || d.dateSentForApproval || null,
         date_sent_for_fab_field:
           src.date_sent_for_fab_field || d.dateSentForFab || null,
-        remark: d.remark || src.remark || src.status || "",
+        remark: remark,
         mod: src.mod || src.modBy || src.modeler || "",
         det: src.det || src.detailer || d.detailer || "",
         chk: src.chk || src.checker || d.checker || "",
@@ -678,7 +729,6 @@ const TransmittalForm = () => {
       };
     });
 
-    // Combine: all project history (from rowsAll) + current session rows (uiRows),
     // then dedupe by drgNo+revision+category so that rows already saved to DB
     // (present in rowsAll) are not duplicated by the matching uiRows entry.
     // NOTE: do NOT use the DB id as the key — id-based dedup prevents cross-dedup
@@ -811,21 +861,29 @@ const TransmittalForm = () => {
 
     // Columns and header (match Drawing-1 exactly)
     ws.columns = [
-      { key: "sn", width: 6 },
-      { key: "description", width: 36 },
-      { key: "drawingNo", width: 22 },
-      { key: "assyQty", width: 10 },
-      { key: "rev", width: 8 },
-      { key: "finish", width: 16 },
-      { key: "dateSentForApproval", width: 18 },
-      { key: "dateSentForFabField", width: 18 },
-      { key: "remark", width: 24 },
-      { key: "mod", width: 10 },
-      { key: "det", width: 10 },
-      { key: "chk", width: 10 },
-      { key: "sheetSize", width: 12 },
-      { key: "revRemark", width: 18 },
+      { key: "sn", width: 4 },
+      { key: "description", width: 22 },
+      { key: "drawingNo", width: 14 },
+      { key: "assyQty", width: 7 },
+      { key: "rev", width: 4 },
+      { key: "finish", width: 8 },
+      { key: "dateSentForApproval", width: 12 },
+      { key: "dateSentForFabField", width: 12 },
+      { key: "remark", width: 14 },
+      { key: "mod", width: 5 },
+      { key: "det", width: 5 },
+      { key: "chk", width: 5 },
+      { key: "sheetSize", width: 7 },
+      { key: "revRemark", width: 11 },
     ];
+    ws.pageSetup = {
+      paperSize: 9,
+      orientation: "portrait",
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      margins: { left: 0.4, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 },
+    };
 
     const headerRow = ws.addRow([
       "S.N",
@@ -844,7 +902,18 @@ const TransmittalForm = () => {
       "Rev Remark",
     ]);
     headerRow.font = { bold: true };
-    headerRow.alignment = { vertical: "middle", horizontal: "center" };
+    headerRow.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+    // Apply borders only to columns A-N (1-14)
+    headerRow.eachCell((cell, colNumber) => {
+      if (colNumber <= 14) {
+        cell.border = {
+          top: { style: "thin" },
+          left: { style: "thin" },
+          bottom: { style: "thin" },
+          right: { style: "thin" },
+        };
+      }
+    });
 
     // Group drawings by category header, preserving category order as they appear
     const categoryOrder = [];
@@ -853,9 +922,16 @@ const TransmittalForm = () => {
       const header = normalizeCategoryHeader(row.category);
       if (!categoryBuckets.has(header)) {
         categoryBuckets.set(header, []);
-        categoryOrder.push(header);
       }
       categoryBuckets.get(header).push(row);
+    });
+
+    // Sort categories in desired order
+    const desiredOrder = ["ANCHOR BOLT & ERECTION DRAWINGS", "SHOP DRAWINGS", "PART DRAWINGS", "OTHER"];
+    desiredOrder.forEach((cat) => {
+      if (categoryBuckets.has(cat)) {
+        categoryOrder.push(cat);
+      }
     });
 
     let snCounter = 1;
@@ -894,9 +970,9 @@ const TransmittalForm = () => {
           "";
         const drawingNo = row.drgNo || row.drawingNo || "";
         const assyQty =
-          typeof row.assy_qty === "number" ? row.assy_qty : row.assy_qty || "";
+          typeof row.assy_qty === "number" ? row.assy_qty : ""; // Keep empty if null/undefined
         const rev = row.revision || row.rev || "";
-        const finish = row.finish || "";
+        const finish = row.finish && row.finish.trim() ? row.finish.trim() : ""; // Empty string if no finish
         const dateApproval = formatDateDdmmyy(row.date_sent_for_approval);
         const dateFabField = formatDateDdmmyy(row.date_sent_for_fab_field);
         const remark = row.remark || row.status || "";
@@ -906,7 +982,7 @@ const TransmittalForm = () => {
         const sheetSize = mmToInches(row.sheet_size || row.sheetName || row.sheetSize || "") || "";
         const revRemark = row.rev_remark || row.revRemarks || "";
 
-        const added = ws.addRow([
+        const cellValues = [
           sn,
           description,
           drawingNo,
@@ -921,19 +997,27 @@ const TransmittalForm = () => {
           chk,
           sheetSize,
           revRemark,
-        ]);
+        ];
+        
+        const added = ws.addRow(cellValues);
 
         added.alignment = {
           vertical: "middle",
           horizontal: "left",
           wrapText: true,
         };
-        added.border = {
-          top: { style: "thin" },
-          left: { style: "thin" },
-          bottom: { style: "thin" },
-          right: { style: "thin" },
-        };
+        
+        // Apply borders only to columns A-N (1-14)
+        added.eachCell((cell, colNumber) => {
+          if (colNumber <= 14) {
+            cell.border = {
+              top: { style: "thin" },
+              left: { style: "thin" },
+              bottom: { style: "thin" },
+              right: { style: "thin" },
+            };
+          }
+        });
       });
     });
 
@@ -973,14 +1057,25 @@ const TransmittalForm = () => {
       const rv = String(d.rev || "").trim();
       const key = `${dr}::${rv}`;
       const src = drawingMetaMap.get(key) || {};
+      const baseDesc = src.description || src.item || d.desc || "";
+      let description = baseDesc;
+      if (d.void && !baseDesc.toUpperCase().includes("[VOID]")) description = `${baseDesc} [VOID]`.trim();
+      else if (d.hold && !baseDesc.toUpperCase().includes("[HOLD]")) description = `${baseDesc} [HOLD]`.trim();
+      const base = d.remark || src.remark || src.status || "";
+      let remark = base;
+      if (d.void && !remark.toUpperCase().includes("[VOID]")) {
+        remark = [remark, "[VOID]"].filter(Boolean).join(" ");
+      } else if (d.hold && !remark.toUpperCase().includes("[HOLD]")) {
+        remark = [remark, "[HOLD]"].filter(Boolean).join(" ");
+      }
 
       return {
         drgNo: dr,
-        description: src.description || src.item || d.desc || "",
+        description: description,
         assy_qty:
           typeof src.assy_qty === "number"
             ? src.assy_qty
-            : d.itemQty ?? src.assy_qty ?? null,
+            : d.itemQty === "-" ? "" : d.itemQty ?? src.assy_qty ?? "",
         category: d.category,
         revision: rv,
         finish: src.finish || d.finish || "",
@@ -988,7 +1083,7 @@ const TransmittalForm = () => {
           src.date_sent_for_approval || d.dateSentForApproval || null,
         date_sent_for_fab_field:
           src.date_sent_for_fab_field || d.dateSentForFab || null,
-        remark: d.remark || src.remark || src.status || "",
+        remark: remark,
         mod: src.mod || src.modBy || src.modeler || "",
         det: src.det || src.detailer || d.detailer || "",
         chk: src.chk || src.checker || d.checker || "",
@@ -996,8 +1091,6 @@ const TransmittalForm = () => {
         rev_remark: src.rev_remark || src.revRemarks || "",
       };
     });
-
-    const submittalRows = uiRows;
 
     // Fetch Project for top header block (reuse Complete Log header style)
     let project = null;
@@ -1086,21 +1179,29 @@ const TransmittalForm = () => {
 
     // Columns and header: aligned with Complete Log table
     ws.columns = [
-      { key: "sn", width: 6 },
-      { key: "description", width: 36 },
-      { key: "drawingNo", width: 22 },
-      { key: "assyQty", width: 10 },
-      { key: "rev", width: 8 },
-      { key: "finish", width: 16 },
-      { key: "dateSentForApproval", width: 18 },
-      { key: "dateSentForFabField", width: 18 },
-      { key: "remark", width: 24 },
-      { key: "mod", width: 10 },
-      { key: "det", width: 10 },
-      { key: "chk", width: 10 },
-      { key: "sheetSize", width: 12 },
-      { key: "revRemark", width: 18 },
+      { key: "sn", width: 4 },
+      { key: "description", width: 22 },
+      { key: "drawingNo", width: 14 },
+      { key: "assyQty", width: 7 },
+      { key: "rev", width: 4 },
+      { key: "finish", width: 8 },
+      { key: "dateSentForApproval", width: 12 },
+      { key: "dateSentForFabField", width: 12 },
+      { key: "remark", width: 14 },
+      { key: "mod", width: 5 },
+      { key: "det", width: 5 },
+      { key: "chk", width: 5 },
+      { key: "sheetSize", width: 7 },
+      { key: "revRemark", width: 11 },
     ];
+    ws.pageSetup = {
+      paperSize: 9,
+      orientation: "portrait",
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      margins: { left: 0.4, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 },
+    };
 
     const headerRow = ws.addRow([
       "S.N",
@@ -1119,13 +1220,78 @@ const TransmittalForm = () => {
       "Rev Remark",
     ]);
     headerRow.font = { bold: true };
-    headerRow.alignment = { vertical: "middle", horizontal: "center" };
+    headerRow.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+    // Apply borders only to columns A-N (1-14)
+    headerRow.eachCell((cell, colNumber) => {
+      if (colNumber <= 14) {
+        cell.border = {
+          top: { style: "thin" },
+          left: { style: "thin" },
+          bottom: { style: "thin" },
+          right: { style: "thin" },
+        };
+      }
+    });
 
-    // For Submittal Log, we don't include old history: only current
-    // submittalRows are written, in drawing/revision order.
-    submittalRows
-      .slice()
-      .sort((a, b) => {
+    // Helper: normalize category into section header labels (same as Complete Log)
+    const normalizeCategoryHeaderForSubmittal = (rawCat) => {
+      const c = (rawCat || "").toString().trim();
+      if (!c) return "OTHER";
+      const up = c.toUpperCase();
+      // Codes
+      if (up === "G") return "ANCHOR BOLT & ERECTION DRAWINGS";
+      if (up === "M" || up === "A") return "SHOP DRAWINGS";
+      if (up === "W") return "PART DRAWINGS";
+      // Text labels
+      if (up.startsWith("SHOP") || up.startsWith("FABRICATION") || up === "S")
+        return "SHOP DRAWINGS";
+      if (
+        up.startsWith("ERECTION") ||
+        up.includes("ANCHOR BOLT") ||
+        up.includes("ERECTION DRAWING") ||
+        up === "E" ||
+        up === "GA" ||
+        up.includes("GENERAL ARRANGEMENT")
+      )
+        return "ANCHOR BOLT & ERECTION DRAWINGS";
+      if (up.includes("PART") || up.includes("COMPONENT") || up === "P")
+        return "PART DRAWINGS";
+      return "OTHER";
+    };
+
+    // Group drawings by category header, preserving category order as they appear
+    const categoryOrder = [];
+    const categoryBuckets = new Map();
+    (uiRows || []).forEach((row) => {
+      const header = normalizeCategoryHeaderForSubmittal(row.category);
+      if (!categoryBuckets.has(header)) {
+        categoryBuckets.set(header, []);
+      }
+      categoryBuckets.get(header).push(row);
+    });
+
+    // Sort categories in desired order
+    const desiredOrder = ["ANCHOR BOLT & ERECTION DRAWINGS", "SHOP DRAWINGS", "PART DRAWINGS", "OTHER"];
+    desiredOrder.forEach((cat) => {
+      if (categoryBuckets.has(cat)) {
+        categoryOrder.push(cat);
+      }
+    });
+
+    let snCounter = 1;
+
+    categoryOrder.forEach((catHeader) => {
+      const bucket = categoryBuckets.get(catHeader) || [];
+      if (!bucket.length) return;
+
+      // Section header row for this category
+      const section = ws.addRow([catHeader]);
+      section.font = { bold: true };
+      section.alignment = { vertical: "middle", horizontal: "center" };
+      ws.mergeCells(`A${section.number}:N${section.number}`);
+
+      // Sort within category: by drgNo ASC, then revision ASC
+      bucket.sort((a, b) => {
         const aDr = (a.drgNo || a.drawingNo || "").toString();
         const bDr = (b.drgNo || b.drawingNo || "").toString();
         const drCmp = aDr.localeCompare(bDr, undefined, { numeric: true });
@@ -1133,12 +1299,13 @@ const TransmittalForm = () => {
         const aRev = (a.revision || a.rev || "").toString();
         const bRev = (b.revision || b.rev || "").toString();
         return aRev.localeCompare(bRev, undefined, { numeric: true });
-      })
-      .forEach((row, idx) => {
+      });
+
+      bucket.forEach((row) => {
         const sn =
           row.serial_no != null && row.serial_no !== 0
             ? row.serial_no
-            : idx + 1;
+            : snCounter++;
         const description =
           row.description ||
           row.title ||
@@ -1147,9 +1314,9 @@ const TransmittalForm = () => {
           "";
         const drawingNo = row.drgNo || row.drawingNo || "";
         const assyQty =
-          typeof row.assy_qty === "number" ? row.assy_qty : row.assy_qty || "";
+          typeof row.assy_qty === "number" ? row.assy_qty : ""; // Keep empty if null/undefined
         const rev = row.revision || row.rev || "";
-        const finish = row.finish || "";
+        const finish = row.finish && row.finish.trim() ? row.finish.trim() : ""; // Empty string if no finish
         const dateApproval = formatDateDdmmyy(row.date_sent_for_approval);
         const dateFabField = formatDateDdmmyy(row.date_sent_for_fab_field);
         const remark = row.remark || row.status || "";
@@ -1159,7 +1326,7 @@ const TransmittalForm = () => {
         const sheetSize = mmToInches(row.sheet_size || row.sheetName || row.sheetSize || "") || "";
         const revRemark = row.rev_remark || row.revRemarks || "";
 
-        const added = ws.addRow([
+        const cellValues = [
           sn,
           description,
           drawingNo,
@@ -1174,20 +1341,29 @@ const TransmittalForm = () => {
           chk,
           sheetSize,
           revRemark,
-        ]);
+        ];
+
+        const added = ws.addRow(cellValues);
 
         added.alignment = {
           vertical: "middle",
           horizontal: "left",
           wrapText: true,
         };
-        added.border = {
-          top: { style: "thin" },
-          left: { style: "thin" },
-          bottom: { style: "thin" },
-          right: { style: "thin" },
-        };
+        
+        // Apply borders only to columns A-N (1-14)
+        added.eachCell((cell, colNumber) => {
+          if (colNumber <= 14) {
+            cell.border = {
+              top: { style: "thin" },
+              left: { style: "thin" },
+              bottom: { style: "thin" },
+              right: { style: "thin" },
+            };
+          }
+        });
       });
+    });
 
     const buffer = await wb.xlsx.writeBuffer();
     return new Blob([buffer], {
@@ -1286,9 +1462,12 @@ const TransmittalForm = () => {
     let newItemForFabFieldQty = 0;
     let revisedItemForApprovalQty = 0;
     let revisedItemForFabFieldQty = 0;
+    let deletedItemQty = 0;
+    let holdItemQty = 0;
 
     (tableDrawings || []).forEach((d) => {
-      if (d.void) return; // do not count deleted items in transmittal categories
+      if (d.void) { deletedItemQty += 1; return; }
+      if (d.hold) { holdItemQty += 1; return; }
       const cls = classifyRevisionForTransmittal(d.rev);
       if (cls === "newApproval") newItemForApprovalQty += 1;
       else if (cls === "newFab") newItemForFabFieldQty += 1;
@@ -1300,7 +1479,9 @@ const TransmittalForm = () => {
       newItemForApprovalQty +
       newItemForFabFieldQty +
       revisedItemForApprovalQty +
-      revisedItemForFabFieldQty;
+      revisedItemForFabFieldQty +
+      deletedItemQty +
+      holdItemQty;
 
     // --- PDF EXPORT: Letter of Transmittal (fixed grid layout) ---
     const doc = new jsPDF("p", "pt", "a4");
@@ -1437,6 +1618,8 @@ const TransmittalForm = () => {
       { qty: newItemForFabFieldQty, label: "NEW ITEM FOR FAB/FIELD" },
       { qty: revisedItemForApprovalQty, label: "REVISED ITEM FOR APPROVAL" },
       { qty: revisedItemForFabFieldQty, label: "REVISED ITEM FOR FAB/FIELD" },
+      { qty: deletedItemQty, label: "DELETED ITEM" },
+      { qty: holdItemQty, label: "HOLD ITEM" },
     ];
 
     let yCheck = weTopY + LINE_GAP * 1.5;
@@ -1445,9 +1628,7 @@ const TransmittalForm = () => {
 
     checkboxLines.forEach(({ qty, label }) => {
       const mark = checkbox(qty);
-      // Left: checkbox + label
-      doc.text(`${mark} ${label}`, LABEL_X, yCheck);
-      // Right: Drg Qty label and value aligned to grid
+      doc.text(`${mark}  ${label}`, LABEL_X, yCheck);
       doc.text("Drg Qty:", RIGHT_LABEL_X, yCheck);
       doc.text(String(qty), RIGHT_VALUE_X, yCheck);
       yCheck += LINE_GAP;
@@ -1459,41 +1640,68 @@ const TransmittalForm = () => {
     doc.text("Total Drg Qty:", RIGHT_LABEL_X, yCheck + LINE_GAP);
     doc.text(String(totalQty), RIGHT_VALUE_X, yCheck + LINE_GAP);
 
-    const tableStartY = yCheck + LINE_GAP * 2;
+    let currentY = yCheck + LINE_GAP * 2;
 
-    // Table generation (group by description), starting below WE ARE SENDING YOU
-    let grouped = {};
-    tableDrawings.forEach((item) => {
-      const desc = item.void ? `${item.desc} [VOID]` : item.desc;
-      if (!grouped[desc]) grouped[desc] = { drawingNos: [], items: [] };
-      grouped[desc].drawingNos.push(item.drawingNo);
-      grouped[desc].items.push(item);
+    // TRANSMITTAL REMARK section
+    autoTable(doc, {
+      startY: currentY,
+      head: [[{ content: "TRANSMITTAL REMARK", styles: { halign: "center", fillColor: [200, 200, 200], textColor: [0, 0, 0], fontStyle: "bold" } }]],
+      body: [[transmittalRemark || ""]],
+      styles: { fontSize: 10, cellPadding: 4 },
+      headStyles: { valign: "middle" },
+      theme: "grid",
+      tableWidth: pageWidth - LEFT_X * 2,
+      margin: { left: LEFT_X },
     });
+    currentY = doc.lastAutoTable.finalY + 8;
 
-    const pdfTableHeaders = [
-      ["REV. REMARK", "SHEET TITLE", "SHEET NAME", "SHEET QTY"],
+    // Separate tables per revision category
+    const groupByTitle = (categoryItems) => {
+      const g = {};
+      categoryItems.forEach((item) => {
+        const key = item.desc || "";
+        if (!g[key]) g[key] = { drawingNos: [], revRemark: item.revRemark || "" };
+        g[key].drawingNos.push(item.drawingNo);
+      });
+      return g;
+    };
+
+    const tableCategories = [
+      { label: "NEW ITEM FOR APPROVAL", items: (tableDrawings || []).filter(d => !d.void && !d.hold && classifyRevisionForTransmittal(d.rev) === "newApproval"), color: [0, 112, 192] },
+      { label: "NEW ITEM FOR FAB/FIELD", items: (tableDrawings || []).filter(d => !d.void && !d.hold && classifyRevisionForTransmittal(d.rev) === "newFab"), color: [0, 112, 192] },
+      { label: "REVISED ITEM FOR APPROVAL", items: (tableDrawings || []).filter(d => !d.void && !d.hold && classifyRevisionForTransmittal(d.rev) === "revApproval"), color: [0, 112, 192] },
+      { label: "REVISED ITEM FOR FABRICATION", items: (tableDrawings || []).filter(d => !d.void && !d.hold && classifyRevisionForTransmittal(d.rev) === "revFab"), color: [0, 112, 192] },
+      { label: "DELETED ITEM", items: (tableDrawings || []).filter(d => d.void), color: [184, 134, 11] },
+      { label: "HOLD ITEM", items: (tableDrawings || []).filter(d => d.hold), color: [180, 83, 9] },
     ];
-    const pdfTableData = Object.entries(grouped).map(([desc, { drawingNos, items }]) => {
-      const remark = items[0]?.revRemark || "";
-      const totalItemQty = items.length; // Count number of files, not sum of itemQty
-      return [
-        remark,
+
+    tableCategories.forEach(({ label, items, color }) => {
+      if (items.length === 0) return;
+      const grp = groupByTitle(items);
+      const tableData = Object.entries(grp).map(([desc, { drawingNos, revRemark }]) => [
+        revRemark,
         desc,
         drawingNos.join(", "),
-        totalItemQty,
-      ];
-    });
-
-    autoTable(doc, {
-      startY: tableStartY,
-      head: pdfTableHeaders,
-      body: pdfTableData,
-      styles: { fontSize: 10, cellPadding: 4 },
-      headStyles: {
-        fillColor: [0, 112, 192],
-        valign: "middle",
-      },
-      theme: "grid",
+        drawingNos.length,
+      ]);
+      autoTable(doc, {
+        startY: currentY,
+        head: [
+          [{ content: label, colSpan: 4, styles: { halign: "center", fillColor: color, textColor: [255, 255, 255], fontStyle: "bold" } }],
+          [
+            { content: "REV. REMARK", styles: { fillColor: [52, 73, 94], textColor: [255, 255, 255], fontStyle: "bold" } },
+            { content: "SHEET TITLE", styles: { fillColor: [52, 73, 94], textColor: [255, 255, 255], fontStyle: "bold" } },
+            { content: "SHEET NAME", styles: { fillColor: [52, 73, 94], textColor: [255, 255, 255], fontStyle: "bold" } },
+            { content: "SHEET QTY", styles: { fillColor: [52, 73, 94], textColor: [255, 255, 255], fontStyle: "bold" } },
+          ],
+        ],
+        body: tableData,
+        styles: { fontSize: 10, cellPadding: 4 },
+        headStyles: { valign: "middle" },
+        columnStyles: { 3: { halign: "center" } },
+        theme: "grid",
+      });
+      currentY = doc.lastAutoTable.finalY + 8;
     });
 
     const pdfBlob = doc.output("blob");
@@ -1533,7 +1741,7 @@ const TransmittalForm = () => {
 
     const tableSheetData = tableDrawings.map((item, i) => [
       i + 1,
-      item.void ? `${item.desc} [VOID]` : item.desc,
+      item.void ? `${item.desc} [VOID]` : item.hold ? `${item.desc} [HOLD]` : item.desc,
       item.drawingNo,
       item.rev,
       item.dateSentForApproval,
@@ -1856,7 +2064,7 @@ const TransmittalForm = () => {
             assy_qty:
               typeof src.assy_qty === "number"
                 ? src.assy_qty
-                : d.itemQty ?? src.assy_qty ?? null,
+                : d.itemQty === "-" ? "" : d.itemQty ?? src.assy_qty ?? "",
             finish: src.finish || "",
             date_sent_for_approval:
               src.date_sent_for_approval || d.dateSentForApproval || null,
@@ -1992,9 +2200,12 @@ const TransmittalForm = () => {
       let newItemForFabFieldQty = 0;
       let revisedItemForApprovalQty = 0;
       let revisedItemForFabFieldQty = 0;
+      let deletedItemQty = 0;
+      let holdItemQty = 0;
 
       (tableDrawings || []).forEach((d) => {
-        if (d.void) return;
+        if (d.void) { deletedItemQty += 1; return; }
+        if (d.hold) { holdItemQty += 1; return; }
         const cls = classifyRevisionForTransmittal(d.rev);
         if (cls === "newApproval") newItemForApprovalQty += 1;
         else if (cls === "newFab") newItemForFabFieldQty += 1;
@@ -2135,6 +2346,8 @@ const TransmittalForm = () => {
         { qty: newItemForFabFieldQty, label: "NEW ITEM FOR FAB/FIELD" },
         { qty: revisedItemForApprovalQty, label: "REVISED ITEM FOR APPROVAL" },
         { qty: revisedItemForFabFieldQty, label: "REVISED ITEM FOR FAB/FIELD" },
+        { qty: deletedItemQty, label: "DELETED ITEM" },
+        { qty: holdItemQty, label: "HOLD ITEM" },
       ];
 
       let yCheck = weTopY + LINE_GAP * 1.5;
@@ -2143,7 +2356,7 @@ const TransmittalForm = () => {
 
       checkboxLines.forEach(({ qty, label }) => {
         const mark = checkbox(qty);
-        doc.text(`${mark} ${label}`, LABEL_X, yCheck);
+        doc.text(`${mark}  ${label}`, LABEL_X, yCheck);
         doc.text("Drg Qty:", RIGHT_LABEL_X, yCheck);
         doc.text(String(qty), RIGHT_VALUE_X, yCheck);
         yCheck += LINE_GAP;
@@ -2153,48 +2366,77 @@ const TransmittalForm = () => {
         newItemForApprovalQty +
         newItemForFabFieldQty +
         revisedItemForApprovalQty +
-        revisedItemForFabFieldQty;
+        revisedItemForFabFieldQty +
+        deletedItemQty +
+        holdItemQty;
 
       doc.setFont("helvetica", "bold");
       doc.setFontSize(10);
       doc.text("Total Drg Qty:", RIGHT_LABEL_X, yCheck + LINE_GAP);
       doc.text(String(totalQtyForPdf), RIGHT_VALUE_X, yCheck + LINE_GAP);
 
-      const tableStartY = yCheck + LINE_GAP * 2;
+      let currentY = yCheck + LINE_GAP * 2;
 
-      // Table for PDF (group by description), starting below WE ARE SENDING YOU
-      let grouped = {};
-      tableDrawings.forEach((item) => {
-        const desc = item.void ? `${item.desc} [VOID]` : item.desc;
-        if (!grouped[desc]) grouped[desc] = { drawingNos: [], items: [] };
-        grouped[desc].drawingNos.push(item.drawingNo);
-        grouped[desc].items.push(item);
+      // TRANSMITTAL REMARK section
+      autoTable(doc, {
+        startY: currentY,
+        head: [[{ content: "TRANSMITTAL REMARK", styles: { halign: "center", fillColor: [200, 200, 200], textColor: [0, 0, 0], fontStyle: "bold" } }]],
+        body: [[transmittalRemark || ""]],
+        styles: { fontSize: 10, cellPadding: 4 },
+        headStyles: { valign: "middle" },
+        theme: "grid",
+        tableWidth: pageWidth - LEFT_X * 2,
+        margin: { left: LEFT_X },
       });
+      currentY = doc.lastAutoTable.finalY + 8;
 
-      const pdfTableHeaders = [
-        ["REV. REMARK", "SHEET TITLE", "SHEET NAME", "SHEET QTY"],
+      // Separate tables per revision category
+      const groupByTitle = (categoryItems) => {
+        const g = {};
+        categoryItems.forEach((item) => {
+          const key = item.desc || "";
+          if (!g[key]) g[key] = { drawingNos: [], revRemark: item.revRemark || "" };
+          g[key].drawingNos.push(item.drawingNo);
+        });
+        return g;
+      };
+
+      const tableCategories = [
+        { label: "NEW ITEM FOR APPROVAL", items: (tableDrawings || []).filter(d => !d.void && !d.hold && classifyRevisionForTransmittal(d.rev) === "newApproval"), color: [0, 112, 192] },
+        { label: "NEW ITEM FOR FAB/FIELD", items: (tableDrawings || []).filter(d => !d.void && !d.hold && classifyRevisionForTransmittal(d.rev) === "newFab"), color: [0, 112, 192] },
+        { label: "REVISED ITEM FOR APPROVAL", items: (tableDrawings || []).filter(d => !d.void && !d.hold && classifyRevisionForTransmittal(d.rev) === "revApproval"), color: [0, 112, 192] },
+        { label: "REVISED ITEM FOR FABRICATION", items: (tableDrawings || []).filter(d => !d.void && !d.hold && classifyRevisionForTransmittal(d.rev) === "revFab"), color: [0, 112, 192] },
+        { label: "DELETED ITEM", items: (tableDrawings || []).filter(d => d.void), color: [184, 134, 11] },
+        { label: "HOLD ITEM", items: (tableDrawings || []).filter(d => d.hold), color: [180, 83, 9] },
       ];
-      const pdfTableData = Object.entries(grouped).map(([desc, { drawingNos, items }]) => {
-        const remark = items[0]?.revRemark || "";
-        const totalItemQty = items.length; // Count number of files, not sum of itemQty
-        return [
-          remark,
+
+      tableCategories.forEach(({ label, items, color }) => {
+        if (items.length === 0) return;
+        const grp = groupByTitle(items);
+        const tableData = Object.entries(grp).map(([desc, { drawingNos, revRemark }]) => [
+          revRemark,
           desc,
           drawingNos.join(", "),
-          totalItemQty,
-        ];
-      });
-
-      autoTable(doc, {
-        startY: tableStartY,
-        head: pdfTableHeaders,
-        body: pdfTableData,
-        styles: { fontSize: 10, cellPadding: 4 },
-        headStyles: {
-          fillColor: [0, 112, 192],
-          valign: "middle",
-        },
-        theme: "grid",
+          drawingNos.length,
+        ]);
+        autoTable(doc, {
+          startY: currentY,
+          head: [
+            [{ content: label, colSpan: 4, styles: { halign: "center", fillColor: color, textColor: [255, 255, 255], fontStyle: "bold" } }],
+            [
+              { content: "REV. REMARK", styles: { fillColor: [52, 73, 94], textColor: [255, 255, 255], fontStyle: "bold" } },
+              { content: "SHEET TITLE", styles: { fillColor: [52, 73, 94], textColor: [255, 255, 255], fontStyle: "bold" } },
+              { content: "SHEET NAME", styles: { fillColor: [52, 73, 94], textColor: [255, 255, 255], fontStyle: "bold" } },
+              { content: "SHEET QTY", styles: { fillColor: [52, 73, 94], textColor: [255, 255, 255], fontStyle: "bold" } },
+            ],
+          ],
+          body: tableData,
+          styles: { fontSize: 10, cellPadding: 4 },
+          headStyles: { valign: "middle" },
+          columnStyles: { 3: { halign: "center" } },
+          theme: "grid",
+        });
+        currentY = doc.lastAutoTable.finalY + 8;
       });
 
       const pdfBlob = doc.output("blob");
@@ -2234,7 +2476,7 @@ const TransmittalForm = () => {
 
       const tableSheetData = tableDrawings.map((item, i) => [
         i + 1,
-        item.void ? `${item.desc} [VOID]` : item.desc,
+        item.void ? `${item.desc} [VOID]` : item.hold ? `${item.desc} [HOLD]` : item.desc,
         item.drawingNo,
         item.rev,
         item.dateSentForApproval,
@@ -2567,6 +2809,17 @@ const TransmittalForm = () => {
         </div>
       </div>
 
+      <div className="mt-3">
+        <label className="text-sm font-semibold">Transmittal Remark:</label>
+        <textarea
+          value={transmittalRemark}
+          onChange={(e) => setTransmittalRemark(e.target.value)}
+          className="border w-full px-2 py-1 rounded text-sm"
+          rows={2}
+          placeholder="e.g. FOR FABRICATION"
+        />
+      </div>
+
       {/* Drawing Table */}
       <div className="overflow-x-auto border rounded mb-6">
         <table className="w-full text-sm">
@@ -2596,10 +2849,10 @@ const TransmittalForm = () => {
           </thead>
           <tbody>
             {tableDrawings.map((item, i) => (
-              <tr key={item.id} className={item.void ? "bg-red-200" : ""}>
+              <tr key={item.id} className={item.void ? "bg-red-200" : item.hold ? "bg-amber-100" : ""}>
                 <td className="p-2 text-center">{i + 1}</td>
                 <td className="p-2">
-                  {item.void ? `${item.desc} [VOID]` : item.desc}
+                  {item.void ? `${item.desc} [VOID]` : item.hold ? `${item.desc} [HOLD]` : item.desc}
                 </td>
                 <td className="p-2 text-center">{item.drawingNo}</td>
                 <td className="p-2 text-center">{item.rev}</td>

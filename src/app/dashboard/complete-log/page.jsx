@@ -191,21 +191,29 @@ const CompleteLog = () => {
 
       // Columns and header (exact match from TransmittalForm)
       ws.columns = [
-        { key: "sn", width: 6 },
-        { key: "description", width: 36 },
-        { key: "drawingNo", width: 22 },
-        { key: "assyQty", width: 10 },
-        { key: "rev", width: 8 },
-        { key: "finish", width: 16 },
-        { key: "dateSentForApproval", width: 18 },
-        { key: "dateSentForFabField", width: 18 },
-        { key: "remark", width: 24 },
-        { key: "mod", width: 10 },
-        { key: "det", width: 10 },
-        { key: "chk", width: 10 },
-        { key: "sheetSize", width: 12 },
-        { key: "revRemark", width: 18 },
+        { key: "sn", width: 4 },
+        { key: "description", width: 22 },
+        { key: "drawingNo", width: 14 },
+        { key: "assyQty", width: 7 },
+        { key: "rev", width: 4 },
+        { key: "finish", width: 8 },
+        { key: "dateSentForApproval", width: 12 },
+        { key: "dateSentForFabField", width: 12 },
+        { key: "remark", width: 14 },
+        { key: "mod", width: 5 },
+        { key: "det", width: 5 },
+        { key: "chk", width: 5 },
+        { key: "sheetSize", width: 7 },
+        { key: "revRemark", width: 11 },
       ];
+      ws.pageSetup = {
+        paperSize: 9,
+        orientation: "portrait",
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 0,
+        margins: { left: 0.4, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 },
+      };
 
       const headerRow = ws.addRow([
         "S.N",
@@ -266,20 +274,31 @@ const CompleteLog = () => {
             row.serial_no != null && row.serial_no !== 0
               ? row.serial_no
               : snCounter++;
-          const description =
+          const baseDesc =
             row.description ||
             row.title ||
             row.item ||
             row.desc ||
             "";
+          const isVoid = row.void || (row.remark && row.remark.toUpperCase().includes("[VOID]"));
+          const isHold = row.hold || (row.remark && row.remark.toUpperCase().includes("[HOLD]"));
+          let description = baseDesc;
+          if (isVoid && !baseDesc.toUpperCase().includes("[VOID]")) description = `${baseDesc} [VOID]`.trim();
+          else if (isHold && !baseDesc.toUpperCase().includes("[HOLD]")) description = `${baseDesc} [HOLD]`.trim();
           const drawingNo = row.drgNo || row.drawingNo || "";
           const assyQty =
-            typeof row.assy_qty === "number" ? row.assy_qty : row.assy_qty || "";
+            typeof row.assy_qty === "number" ? row.assy_qty : ""; // Keep empty if null/undefined
           const rev = row.revision || row.rev || "";
           const finish = row.finish || "";
           const dateApproval = formatDateDdmmyy(row.date_sent_for_approval);
           const dateFabField = formatDateDdmmyy(row.date_sent_for_fab_field);
-          const remark = row.remark || row.status || "";
+          let remark = row.remark || row.status || "";
+          // Prevent duplicate [VOID] or [HOLD] in remark
+          if (remark && remark.toUpperCase().includes("[VOID]")) {
+            remark = remark.replace(/\s*\[VOID\]\s*/gi, " ").replace(/\s+/g, " ").trim() + " [VOID]";
+          } else if (remark && remark.toUpperCase().includes("[HOLD]")) {
+            remark = remark.replace(/\s*\[HOLD\]\s*/gi, " ").replace(/\s+/g, " ").trim() + " [HOLD]";
+          }
           const mod = row.mod || row.modBy || row.modeler || "";
           const det = row.det || row.detailer || "";
           const chk = row.chk || row.checker || "";

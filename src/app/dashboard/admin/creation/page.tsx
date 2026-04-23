@@ -259,7 +259,7 @@ export default function AdminConsole() {
       tls: loadingTls,
       clientpms: loadingClientPMs,
     }),
-    [loadingClients, loadingProjects, loadingTls, loadingClientPMs]
+    [loadingClients, loadingProjects, loadingTls, loadingClientPMs],
   );
 
   // Mini card renderer
@@ -344,7 +344,7 @@ export default function AdminConsole() {
 
   const handleView = async (
     type: "client" | "project" | "tl" | "clientpm",
-    id: string | number | bigint
+    id: string | number | bigint,
   ) => {
     const findItem = (list: any[]) =>
       list.find((x) => String(x.id) === String(id)) || null;
@@ -390,7 +390,7 @@ export default function AdminConsole() {
 
   const handleDelete = async (
     type: "client" | "project" | "tl" | "clientpm",
-    id: string | number | bigint
+    id: string | number | bigint,
   ) => {
     console.log(`Delete called: type=${type}, id=${id}, id type=${typeof id}`);
 
@@ -402,8 +402,8 @@ export default function AdminConsole() {
       type === "client"
         ? "/api/clients"
         : type === "project"
-        ? "/api/projects"
-        : "/api/users";
+          ? "/api/projects"
+          : "/api/users";
 
     const url = `${routeBase}/${id}`;
     console.log(`DELETE request to: ${url}`);
@@ -433,7 +433,7 @@ export default function AdminConsole() {
   // Filter helpers
   const filterList = (list, search) =>
     list.filter((x) =>
-      x.name.toLowerCase().includes(String(search).toLowerCase())
+      x.name.toLowerCase().includes(String(search).toLowerCase()),
     );
 
   return (
@@ -482,8 +482,8 @@ export default function AdminConsole() {
                     c,
                     (id) => handleEdit("client", id),
                     (id) => handleDelete("client", id),
-                    (id) => handleView("client", id)
-                  )
+                    (id) => handleView("client", id),
+                  ),
                 );
               })()
             )}
@@ -594,8 +594,8 @@ export default function AdminConsole() {
                     t,
                     (id) => handleEdit("tl", id),
                     (id) => handleDelete("tl", id),
-                    (id) => handleView("tl", id)
-                  )
+                    (id) => handleView("tl", id),
+                  ),
                 );
               })()
             )}
@@ -639,8 +639,8 @@ export default function AdminConsole() {
                     m,
                     (id) => handleEdit("clientpm", id),
                     (id) => handleDelete("clientpm", id),
-                    (id) => handleView("clientpm", id)
-                  )
+                    (id) => handleView("clientpm", id),
+                  ),
                 );
               })()
             )}
