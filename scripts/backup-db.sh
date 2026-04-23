@@ -2,57 +2,67 @@
 
 # Steel Vault Database Backup Script
 # Runs via cron to create daily PostgreSQL backups
+# Uploads to DigitalOcean Spaces (S3-compatible)
 
 set -e
 
+# DigitalOcean Spaces credentials (from environment variables in .env.prod)
+export AWS_ACCESS_KEY_ID="${SPACES_ACCESS_KEY}"
+export AWS_SECRET_ACCESS_KEY="${SPACES_SECRET_KEY}"
+
 # Configuration
-BACKUP_DIR="/backups"
+SPACES_ENDPOINT="https://blr1.digitaloceanspaces.com"
+SPACES_BUCKET="${SPACES_BUCKET:-steelvault-bucket}"
+SPACES_REGION="blr1"
+AWS_CLI="/usr/bin/aws"
+BACKUP_DIR="/tmp/db-backups"
 DB_USER="${POSTGRES_USER:-postgres}"
 DB_NAME="${POSTGRES_DB:-steelvault_prod}"
-BACKUP_FILE="$BACKUP_DIR/backup_$(date +%Y%m%d_%H%M%S).sql"
-BACKUP_FILE_GZ="$BACKUP_FILE.gz"
 LOG_FILE="/var/log/db-backup.log"
-RETENTION_DAYS=7
 
-# Create log entry
+TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+BACKUP_FILE="$BACKUP_DIR/steelvault_db_$TIMESTAMP.sql.gz"
+
+# Create log entry function
 log_message() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
 }
 
-# Ensure backup directory exists
-mkdir -p "$BACKUP_DIR"
-
 log_message "Starting database backup..."
 
-# Create backup
-if pg_dump -U "$DB_USER" -d "$DB_NAME" > "$BACKUP_FILE" 2>> "$LOG_FILE"; then
-    log_message "Database dump completed successfully"
+mkdir -p "$BACKUP_DIR"
+
+# Dump and compress database
+if pg_dump -U "$DB_USER" -d "$DB_NAME" 2>> "$LOG_FILE" | gzip > "$BACKUP_FILE"; then
+    log_message "Database dump and compression completed"
     
-    # Compress the backup
-    if gzip "$BACKUP_FILE" 2>> "$LOG_FILE"; then
-        log_message "Backup compressed: $BACKUP_FILE_GZ"
+    # Get backup size
+    SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
+    log_message "Backup size: $SIZE"
+    
+    # Upload to DigitalOcean Spaces
+    if $AWS_CLI s3 cp "$BACKUP_FILE" "s3://$SPACES_BUCKET/backups/" \
+        --endpoint-url "$SPACES_ENDPOINT" \
+        --region "$SPACES_REGION" 2>> "$LOG_FILE"; then
         
-        # Get size
-        SIZE=$(du -h "$BACKUP_FILE_GZ" | cut -f1)
-        log_message "Backup size: $SIZE"
+        log_message "✅ Backup uploaded to S3: s3://$SPACES_BUCKET/backups/steelvault_db_$TIMESTAMP.sql.gz"
         
-        # Cleanup old backups (keep last 7 days)
-        log_message "Cleaning up backups older than $RETENTION_DAYS days..."
-        find "$BACKUP_DIR" -name "backup_*.sql.gz" -mtime +$RETENTION_DAYS -delete
+        # Keep only last 3 local backups to save disk space
+        log_message "Cleaning up old local backups (keeping last 3)..."
+        ls -t "$BACKUP_DIR"/steelvault_db_*.sql.gz 2>/dev/null | tail -n +4 | xargs -r rm
         
         # List current backups
-        log_message "Current backups:"
-        ls -lh "$BACKUP_DIR"/backup_*.sql.gz 2>/dev/null | awk '{print "[" $9 "] " $5}' >> "$LOG_FILE" || log_message "No backups found"
+        log_message "Current local backups:"
+        ls -lh "$BACKUP_DIR"/steelvault_db_*.sql.gz 2>/dev/null | awk '{print "  [" $9 "] " $5}' >> "$LOG_FILE" || log_message "  No local backups"
         
-        log_message "Database backup completed successfully"
+        log_message "✅ Database backup completed successfully"
         exit 0
     else
-        log_message "ERROR: Failed to compress backup"
-        rm -f "$BACKUP_FILE"
+        log_message "❌ ERROR: Failed to upload backup to S3"
         exit 1
     fi
 else
-    log_message "ERROR: Failed to dump database"
+    log_message "❌ ERROR: Failed to dump database"
     rm -f "$BACKUP_FILE"
     exit 1
 fi

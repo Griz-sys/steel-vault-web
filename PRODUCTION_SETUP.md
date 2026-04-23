@@ -680,8 +680,8 @@ curl -I https://steel-vault.com
 | Bucket Name | steelvault-bucket                                         |
 | Region      | blr1 (Bangalore)                                          |
 | Endpoint    | https://blr1.digitaloceanspaces.com                       |
-| Access Key  | DO00LKQQ6XNGAENQHLY4                                      |
-| Secret Key  | /qrrdBMCDLSzMjJGoXeOGMEIX3bSWjc36gfIkFwrpiE               |
+| Access Key  | DO00XXXXXXXXXXXXXXXXX (see .env.prod)                      |
+| Secret Key  | XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX (see .env.prod)     |
 | CDN URL     | https://steelvault-bucket.blr1.cdn.digitaloceanspaces.com |
 
 ### Directory Structure in Spaces
@@ -740,8 +740,8 @@ aws s3 rm s3://steelvault-bucket/backups/steelvault_db_20260410_030000.sql.gz \
 SPACES_BUCKET=steelvault-bucket
 SPACES_REGION=blr1
 SPACES_ENDPOINT=https://blr1.digitaloceanspaces.com
-SPACES_ACCESS_KEY=DO00LKQQ6XNGAENQHLY4
-SPACES_SECRET_KEY=/qrrdBMCDLSzMjJGoXeOGMEIX3bSWjc36gfIkFwrpiE
+SPACES_ACCESS_KEY=DO00XXXXXXXXXXXXXXXXX
+SPACES_SECRET_KEY=XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 SPACES_CDN_URL=https://steelvault-bucket.blr1.cdn.digitaloceanspaces.com
 ```
 
@@ -976,38 +976,66 @@ docker compose -f docker-compose.prod.yml logs web
 
 **Location:** DigitalOcean Spaces → `s3://steelvault-bucket/backups/`
 
-**Backup Script:** `/usr/local/bin/backup-db.sh`
+**Backup Script:**
 
 ```bash
 #!/bin/bash
+
+# Steel Vault Database Backup Script with S3 Upload
 set -e
 
-export AWS_ACCESS_KEY_ID="DO00LKQQ6XNGAENQHLY4"
-export AWS_SECRET_ACCESS_KEY="/qrrdBMCDLSzMjJGoXeOGMEIX3bSWjc36gfIkFwrpiE"
+# Credentials loaded from .env.prod environment variables
+export AWS_ACCESS_KEY_ID="${SPACES_ACCESS_KEY}"
+export AWS_SECRET_ACCESS_KEY="${SPACES_SECRET_KEY}"
 
-SPACES_ENDPOINT="https://blr1.digitaloceanspaces.com"
-SPACES_BUCKET="steelvault-bucket"
+SPACES_ENDPOINT="${SPACES_ENDPOINT:-https://blr1.digitaloceanspaces.com}"
+SPACES_BUCKET="${SPACES_BUCKET:-steelvault-bucket}"
 SPACES_REGION="blr1"
-AWS_CLI="/home/steelvault/.local/bin/aws"
 BACKUP_DIR="/tmp/db-backups"
+DB_USER="${POSTGRES_USER:-postgres}"
+DB_NAME="${POSTGRES_DB:-steelvault_prod}"
+LOG_FILE="/var/log/db-backup.log"
 
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILE="$BACKUP_DIR/steelvault_db_$TIMESTAMP.sql.gz"
 
+log_message() {
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
+}
+
+log_message "Starting database backup..."
+
 mkdir -p "$BACKUP_DIR"
 
 # Dump and compress database
-PGPASSWORD=energy@star pg_dump -h localhost -U postgres -d steelvault_prod | gzip > "$BACKUP_FILE"
-
-# Upload to Spaces
-$AWS_CLI s3 cp "$BACKUP_FILE" "s3://$SPACES_BUCKET/backups/" \
-  --endpoint-url "$SPACES_ENDPOINT" \
-  --region "$SPACES_REGION"
-
-# Keep last 3 local copies only
-ls -t "$BACKUP_DIR"/steelvault_db_*.sql.gz 2>/dev/null | tail -n +4 | xargs -r rm
-
-echo "✅ Backup created and uploaded: $BACKUP_FILE"
+if pg_dump -U "$DB_USER" -d "$DB_NAME" 2>> "$LOG_FILE" | gzip > "$BACKUP_FILE"; then
+    log_message "Database dump and compression completed"
+    
+    SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
+    log_message "Backup size: $SIZE"
+    
+    # Upload to DigitalOcean Spaces
+    if aws s3 cp "$BACKUP_FILE" "s3://$SPACES_BUCKET/backups/" \
+        --endpoint-url "$SPACES_ENDPOINT" \
+        --region "$SPACES_REGION" 2>> "$LOG_FILE"; then
+        
+        log_message "✅ Backup uploaded to S3: s3://$SPACES_BUCKET/backups/steelvault_db_$TIMESTAMP.sql.gz"
+        
+        # Keep only last 3 local backups
+        log_message "Cleaning up old local backups (keeping last 3)..."
+        ls -t "$BACKUP_DIR"/steelvault_db_*.sql.gz 2>/dev/null | tail -n +4 | xargs -r rm
+        
+        log_message "✅ Database backup completed successfully"
+        exit 0
+    else
+        log_message "❌ ERROR: Failed to upload backup to S3"
+        exit 1
+    fi
+else
+    log_message "❌ ERROR: Failed to dump database"
+    rm -f "$BACKUP_FILE"
+    exit 1
+fi
 ```
 
 ### Manual Backup
@@ -1186,8 +1214,8 @@ BUILTIN_ADMIN_EMAIL=admin@steel-vault.com
 SPACES_REGION=blr1
 SPACES_ENDPOINT=https://blr1.digitaloceanspaces.com
 SPACES_BUCKET=steelvault-bucket
-SPACES_ACCESS_KEY=DO00LKQQ6XNGAENQHLY4
-SPACES_SECRET_KEY=/qrrdBMCDLSzMjJGoXeOGMEIX3bSWjc36gfIkFwrpiE
+SPACES_ACCESS_KEY=DO00XXXXXXXXXXXXXXXXX
+SPACES_SECRET_KEY=XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 SPACES_CDN_URL=https://steelvault-bucket.blr1.cdn.digitaloceanspaces.com
 
 # ===== Docker Images =====
@@ -1597,8 +1625,8 @@ Admin Email:        admin@steel-vault.com
 Admin Password:     Tsd@sol1#
 DB User:            postgres
 DB Password:        energy@star
-Spaces Access Key:  DO00LKQQ6XNGAENQHLY4
-Spaces Secret Key:  /qrrdBMCDLSzMjJGoXeOGMEIX3bSWjc36gfIkFwrpiE
+Spaces Access Key:  DO00XXXXXXXXXXXXXXXXX (see .env.prod)
+Spaces Secret Key:  XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX (see .env.prod)
 ZeptoMail API Key:  Zoho-enczapikey PHtE6r1...
 GitHub PAT:         (for ghcr.io access)
 ```
