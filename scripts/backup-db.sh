@@ -7,22 +7,22 @@
 set -e
 
 # Source .env.prod to get credentials (cron doesn't inherit container env vars)
-if [ -f /.env.prod ]; then
-    set -a
-    source /.env.prod
-    set +a
-else
+# Use grep to safely extract just the S3 credentials
+if [ ! -f /.env.prod ]; then
     echo "ERROR: /.env.prod not found. Cannot load credentials."
     exit 1
 fi
 
-# Verify credentials are loaded
+# Extract credentials using grep (safer than sourcing entire file)
+SPACES_ACCESS_KEY=$(grep '^SPACES_ACCESS_KEY=' /.env.prod | cut -d'=' -f2- | tr -d '\r')
+SPACES_SECRET_KEY=$(grep '^SPACES_SECRET_KEY=' /.env.prod | cut -d'=' -f2- | tr -d '\r')
+
 if [ -z "$SPACES_ACCESS_KEY" ] || [ -z "$SPACES_SECRET_KEY" ]; then
     echo "ERROR: S3 credentials not found in /.env.prod"
     exit 1
 fi
 
-# DigitalOcean Spaces credentials (from .env.prod)
+# DigitalOcean Spaces credentials
 export AWS_ACCESS_KEY_ID="${SPACES_ACCESS_KEY}"
 export AWS_SECRET_ACCESS_KEY="${SPACES_SECRET_KEY}"
 
