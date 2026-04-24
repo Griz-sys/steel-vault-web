@@ -13,6 +13,7 @@ services:
       - db_data:/var/lib/postgresql/data
       - ./backups:/backups
       - ./scripts/backup-db.sh:/usr/local/bin/backup-db.sh:ro
+      - ./.env.prod:/.env.prod:ro
     networks:
       - steelvault_network
     healthcheck:
