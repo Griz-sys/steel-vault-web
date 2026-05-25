@@ -72,8 +72,10 @@ export default function Sidebar({ initialUserType = null }) {
   const canShow = (section) => {
     const t = (userType || '').toLowerCase();
     // admin sees everything
-    if (t.includes('admin')) return true;
-    if (t.includes('client')) {
+    if (t === 'admin' || t.includes('admin')) return true;
+    // sol_client_manager: Employee + Project sections
+    if (t === 'sol_client_manager') return section === 'Employee' || section === 'Project';
+    if (t === 'client') {
       // Clients can only see Clients section (not Project)
       return section === 'Clients';
     }
@@ -86,8 +88,9 @@ export default function Sidebar({ initialUserType = null }) {
 
   const defaultOpenFor = (section) => {
     const t = (userType || '').toLowerCase();
-    if (t.includes('admin')) return section === 'Admin';
-    if (t.includes('client')) return section === 'Clients';
+    if (t === 'admin' || t.includes('admin')) return section === 'Admin';
+    if (t === 'sol_client_manager') return section === 'Employee';
+    if (t === 'client') return section === 'Clients';
     if (t.includes('employee')) return section === 'Employee';
     return false;
   };

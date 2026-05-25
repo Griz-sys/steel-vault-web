@@ -747,11 +747,13 @@ const PublishDrawing = () => {
         // Decide base projects for this user:
         // 1) If user has any projects where solTLId === user.id, treat as TL-mode (regardless of userType label)
         const tlIdNum = Number(udata?.id);
+        const isSolCM = udata && String(udata.userType || "").toLowerCase() === "sol_client_manager";
         const tlProjects = (plist || []).filter(
           (p) => Number(p?.solTLId || p?.solTL?.id) === tlIdNum
         );
         if (
           udata &&
+          !isSolCM &&
           String(udata.userType || "").toLowerCase() !== "admin" &&
           tlProjects.length > 0
         ) {
@@ -818,6 +820,7 @@ const PublishDrawing = () => {
           }
         } else if (
           udata &&
+          !isSolCM &&
           String(udata.userType || "").toLowerCase() !== "admin"
         ) {
           // 2) Client-mode: if user tied to a client, show only that client's projects
@@ -855,7 +858,18 @@ const PublishDrawing = () => {
             setProjects(base);
           }
         } else {
-          // 3) Admin: all
+          // 3) Admin / sol_client_manager: all projects
+          // sol_client_manager: initial fetch used scope=tl which returns empty since they aren't a TL.
+          // Re-fetch all projects without scope restriction.
+          if (isSolCM) {
+            try {
+              const r = await fetch('/api/projects', { cache: 'no-store' });
+              if (r.ok) {
+                const arr = await r.json();
+                if (Array.isArray(arr)) plist = arr;
+              }
+            } catch {}
+          }
           if (mounted) {
             setBaseProjects(plist || []);
             if (clist && clist.length) setClients(clist);
@@ -883,6 +897,7 @@ const PublishDrawing = () => {
         if (
           selectedClientId != null &&
           udata &&
+          !isSolCM &&
           udata.userType &&
           String(udata.userType).toLowerCase() !== "admin"
         ) {
@@ -894,7 +909,7 @@ const PublishDrawing = () => {
           );
         }
 
-        if (mounted) setProjects(plist || []);
+        if (mounted && !isSolCM) setProjects(plist || []);
       } catch (e) {
         console.warn("Failed to fetch user/projects/clients", e);
         if (mounted) setProjects([]);
@@ -915,14 +930,15 @@ const PublishDrawing = () => {
       return;
     }
     const cid = String(selectedClientId);
+    const isSolCMUser = user && String(user.userType || "").toLowerCase() === "sol_client_manager";
     // Try server-side filtered list first
     (async () => {
       try {
-        // include scope=tl to only get TL-visible projects for this client
-        const r = await fetch(
-          `/api/projects?clientId=${encodeURIComponent(cid)}&scope=tl`,
-          { cache: "no-store" }
-        );
+        // sol_client_manager is not a TL so scope=tl returns empty — fetch without it
+        const projectsUrl = isSolCMUser
+          ? `/api/projects?clientId=${encodeURIComponent(cid)}`
+          : `/api/projects?clientId=${encodeURIComponent(cid)}&scope=tl`;
+        const r = await fetch(projectsUrl, { cache: "no-store" });
         if (r.ok) {
           const arr = await r.json();
           if (Array.isArray(arr) && arr.length) {
