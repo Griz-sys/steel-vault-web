@@ -170,6 +170,32 @@ export default function DocumentLogPage() {
     }
   };
 
+  const mmToInches = (val) => {
+    if (!val) return '';
+    const s = String(val).trim().toUpperCase();
+    const convertDim = (mm) => {
+      const n = Number(mm);
+      if (isNaN(n)) return null;
+      if (n >= 870 && n <= 930) return '36"';
+      if (n >= 570 && n <= 680) return '24"';
+      if (n >= 420 && n <= 480) return '18"';
+      if (n >= 390 && n <= 450) return '17"';
+      if (n >= 240 && n <= 300) return '11"';
+      if (n >= 180 && n <= 240) return '8.5"';
+      return null;
+    };
+    const match = s.match(/^(\d+)\s*[X×]\s*(\d+)$/);
+    if (match) {
+      const w = convertDim(match[1]);
+      const h = convertDim(match[2]);
+      if (w && h) return `${w}x${h}`;
+      if (w || h) return `${w || match[1]}x${h || match[2]}`;
+    }
+    const single = convertDim(s);
+    if (single) return single;
+    return s;
+  };
+
   // Helper: normalize category into section header labels
   const normalizeCategoryHeader = (rawCat) => {
     const c = (rawCat || "").toString().trim();
@@ -206,20 +232,7 @@ export default function DocumentLogPage() {
     }
     if (!d) return "";
     const dd = String(d.getDate()).padStart(2, "0");
-    const months = [
-      "JAN",
-      "FEB",
-      "MAR",
-      "APR",
-      "MAY",
-      "JUN",
-      "JUL",
-      "AUG",
-      "SEP",
-      "OCT",
-      "NOV",
-      "DEC",
-    ];
+    const months = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
     const mmm = months[d.getMonth()] || "";
     const yy = String(d.getFullYear()).slice(-2);
     return `${dd}-${mmm}-${yy}`;
@@ -315,21 +328,29 @@ export default function DocumentLogPage() {
 
       // Columns
       ws.columns = [
-        { key: "sn", width: 6 },
-        { key: "description", width: 36 },
-        { key: "drawingNo", width: 22 },
-        { key: "assyQty", width: 10 },
-        { key: "rev", width: 8 },
-        { key: "finish", width: 16 },
-        { key: "dateSentForApproval", width: 18 },
-        { key: "dateSentForFabField", width: 18 },
-        { key: "remark", width: 24 },
-        { key: "mod", width: 10 },
-        { key: "det", width: 10 },
-        { key: "chk", width: 10 },
-        { key: "sheetSize", width: 12 },
-        { key: "revRemark", width: 18 },
+        { key: "sn", width: 4 },
+        { key: "description", width: 22 },
+        { key: "drawingNo", width: 14 },
+        { key: "assyQty", width: 7 },
+        { key: "rev", width: 4 },
+        { key: "finish", width: 8 },
+        { key: "dateSentForApproval", width: 12 },
+        { key: "dateSentForFabField", width: 12 },
+        { key: "remark", width: 14 },
+        { key: "mod", width: 5 },
+        { key: "det", width: 5 },
+        { key: "chk", width: 5 },
+        { key: "sheetSize", width: 7 },
+        { key: "revRemark", width: 11 },
       ];
+      ws.pageSetup = {
+        paperSize: 9,
+        orientation: "portrait",
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 0,
+        margins: { left: 0.4, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 },
+      };
 
       const headerRow = ws.addRow([
         "S.N",
@@ -348,18 +369,33 @@ export default function DocumentLogPage() {
         "Rev Remark",
       ]);
       headerRow.font = { bold: true };
-      headerRow.alignment = { vertical: "middle", horizontal: "center" };
+      headerRow.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+      headerRow.eachCell((cell, colNumber) => {
+        if (colNumber <= 14) {
+          cell.border = {
+            top: { style: "thin" },
+            left: { style: "thin" },
+            bottom: { style: "thin" },
+            right: { style: "thin" },
+          };
+        }
+      });
 
       // Group by category
-      const categoryOrder = [];
       const categoryBuckets = new Map();
       deduped.forEach((row) => {
         const header = normalizeCategoryHeader(row.category);
-        if (!categoryBuckets.has(header)) {
-          categoryBuckets.set(header, []);
-          categoryOrder.push(header);
-        }
+        if (!categoryBuckets.has(header)) categoryBuckets.set(header, []);
         categoryBuckets.get(header).push(row);
+      });
+
+      const desiredOrder = ["ANCHOR BOLT & ERECTION DRAWINGS", "SHOP DRAWINGS", "PART DRAWINGS", "OTHER"];
+      const categoryOrder = [];
+      desiredOrder.forEach((cat) => {
+        if (categoryBuckets.has(cat)) categoryOrder.push(cat);
+      });
+      categoryBuckets.forEach((_, cat) => {
+        if (!categoryOrder.includes(cat)) categoryOrder.push(cat);
       });
 
       let snCounter = 1;
@@ -388,50 +424,41 @@ export default function DocumentLogPage() {
             row.serial_no != null && row.serial_no !== 0
               ? row.serial_no
               : snCounter++;
-          const description =
-            row.description || row.title || row.item || row.desc || "";
+          const remark = row.remark || row.status || "";
+          const remarkUp = remark.toUpperCase();
+          let description = row.description || row.title || row.item || row.desc || "";
+          if (remarkUp.includes("[VOID]") && !description.toUpperCase().includes("[VOID]"))
+            description = `${description} [VOID]`.trim();
+          else if (remarkUp.includes("[HOLD]") && !description.toUpperCase().includes("[HOLD]"))
+            description = `${description} [HOLD]`.trim();
           const drawingNo = row.drgNo || row.drawingNo || "";
-          const assyQty =
-            typeof row.assy_qty === "number" ? row.assy_qty : ""; // Keep empty if null/undefined
+          const assyQty = typeof row.assy_qty === "number" ? row.assy_qty : "";
           const rev = row.revision || row.rev || "";
-          const finish = row.finish || "";
+          const finish = row.finish && row.finish.trim() ? row.finish.trim() : "";
           const dateApproval = formatDateDdmmyy(row.date_sent_for_approval);
           const dateFabField = formatDateDdmmyy(row.date_sent_for_fab_field);
-          const remark = row.remark || row.status || "";
           const mod = row.mod || row.modBy || row.modeler || "";
           const det = row.det || row.detailer || "";
           const chk = row.chk || row.checker || "";
-          const sheetSize = row.sheet_size || row.sheetName || row.sheetSize || "";
+          const sheetSize = mmToInches(row.sheet_size || row.sheetName || row.sheetSize || "") || "";
           const revRemark = row.rev_remark || row.revRemarks || "";
 
           const added = ws.addRow([
-            sn,
-            description,
-            drawingNo,
-            assyQty,
-            rev,
-            finish,
-            dateApproval,
-            dateFabField,
-            remark,
-            mod,
-            det,
-            chk,
-            sheetSize,
-            revRemark,
+            sn, description, drawingNo, assyQty, rev, finish,
+            dateApproval, dateFabField, remark, mod, det, chk, sheetSize, revRemark,
           ]);
 
-          added.alignment = {
-            vertical: "middle",
-            horizontal: "left",
-            wrapText: true,
-          };
-          added.border = {
-            top: { style: "thin" },
-            left: { style: "thin" },
-            bottom: { style: "thin" },
-            right: { style: "thin" },
-          };
+          added.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+          added.eachCell((cell, colNumber) => {
+            if (colNumber <= 14) {
+              cell.border = {
+                top: { style: "thin" },
+                left: { style: "thin" },
+                bottom: { style: "thin" },
+                right: { style: "thin" },
+              };
+            }
+          });
         });
       });
 

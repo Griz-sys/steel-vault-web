@@ -3,10 +3,36 @@
 import React, { useEffect, useState } from "react";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+
+// Exact copy from TransmittalForm
+const mmToInches = (val) => {
+  if (!val) return '';
+  const s = String(val).trim().toUpperCase();
+  const convertDim = (mm) => {
+    const n = Number(mm);
+    if (isNaN(n)) return null;
+    if (n >= 870 && n <= 930) return '36"';
+    if (n >= 570 && n <= 680) return '24"';
+    if (n >= 420 && n <= 480) return '18"';
+    if (n >= 390 && n <= 450) return '17"';
+    if (n >= 240 && n <= 300) return '11"';
+    if (n >= 180 && n <= 240) return '8.5"';
+    return null;
+  };
+  const match = s.match(/^(\d+)\s*[X×]\s*(\d+)$/);
+  if (match) {
+    const w = convertDim(match[1]);
+    const h = convertDim(match[2]);
+    if (w && h) return `${w}x${h}`;
+    if (w || h) return `${w || match[1]}x${h || match[2]}`;
+  }
+  const single = convertDim(s);
+  if (single) return single;
+  return s;
+};
 
 const CompleteLog = () => {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const projectId = searchParams.get("projectId");
 
@@ -14,14 +40,12 @@ const CompleteLog = () => {
   const [error, setError] = useState(null);
   const [projectData, setProjectData] = useState(null);
 
-  // Fetch project details on mount
   useEffect(() => {
     const fetchProjectData = async () => {
       if (!projectId) {
         setError("No project ID provided");
         return;
       }
-
       try {
         const res = await fetch("/api/projects", { cache: "no-store" });
         if (!res.ok) throw new Error("Failed to fetch projects");
@@ -34,20 +58,17 @@ const CompleteLog = () => {
         console.error(err);
       }
     };
-
     fetchProjectData();
   }, [projectId]);
 
-  // Helper: normalize category into section header labels (exact match from TransmittalForm)
+  // Exact copy from TransmittalForm.createCompleteLogBlob
   const normalizeCategoryHeader = (rawCat) => {
     const c = (rawCat || "").toString().trim();
     if (!c) return "OTHER";
     const up = c.toUpperCase();
-    // Codes
     if (up === "G") return "ANCHOR BOLT & ERECTION DRAWINGS";
     if (up === "M" || up === "A") return "SHOP DRAWINGS";
     if (up === "W") return "PART DRAWINGS";
-    // Text labels
     if (up.startsWith("SHOP") || up.startsWith("FABRICATION") || up === "S")
       return "SHOP DRAWINGS";
     if (
@@ -64,7 +85,7 @@ const CompleteLog = () => {
     return "OTHER";
   };
 
-  // Helper: format Date/ISO string as DD-MMM-YY (exact match from TransmittalForm)
+  // Exact copy from TransmittalForm.createCompleteLogBlob
   const formatDateDdmmyy = (value) => {
     if (!value) return "";
     let d = null;
@@ -76,26 +97,12 @@ const CompleteLog = () => {
     }
     if (!d) return "";
     const dd = String(d.getDate()).padStart(2, "0");
-    const months = [
-      "JAN",
-      "FEB",
-      "MAR",
-      "APR",
-      "MAY",
-      "JUN",
-      "JUL",
-      "AUG",
-      "SEP",
-      "OCT",
-      "NOV",
-      "DEC",
-    ];
+    const months = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
     const mmm = months[d.getMonth()] || "";
     const yy = String(d.getFullYear()).slice(-2);
     return `${dd}-${mmm}-${yy}`;
   };
 
-  // Main download handler
   const handleDownloadCompleteLog = async () => {
     if (!projectId) {
       setError("No project ID provided");
@@ -107,20 +114,29 @@ const CompleteLog = () => {
 
     try {
       // Fetch ALL drawings for this project (all revisions)
-      const qpAll = new URLSearchParams({
-        projectId: String(projectId),
-        all: "1", // Get everything
-      });
+      const qpAll = new URLSearchParams({ projectId: String(projectId), all: "1" });
 
-      const resAll = await fetch(
-        `/api/project-drawings?${qpAll.toString()}`,
-        {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 60000);
+
+      let rowsAll = [];
+      try {
+        const resAll = await fetch(`/api/project-drawings?${qpAll.toString()}`, {
           cache: "no-store",
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
+        if (resAll.ok) {
+          const text = await resAll.text();
+          if (text) rowsAll = JSON.parse(text) || [];
+        } else {
+          throw new Error(`Failed to fetch drawings (${resAll.status})`);
         }
-      );
-
-      if (!resAll.ok) throw new Error("Failed to fetch drawings");
-      const rowsAll = (await resAll.json()) || [];
+      } catch (fetchErr) {
+        clearTimeout(timeoutId);
+        if (fetchErr.name === "AbortError") throw new Error("Timeout fetching drawings (>60s)");
+        throw fetchErr;
+      }
 
       if (!Array.isArray(rowsAll) || rowsAll.length === 0) {
         setError("No drawings found for this project");
@@ -128,46 +144,33 @@ const CompleteLog = () => {
         return;
       }
 
-      // Deduplicate by ProjectDrawing.id
+      // Deduplicate by drgNo::revision::category (exact match from TransmittalForm)
       const seenKeys = new Set();
       const deduped = [];
       rowsAll.forEach((row) => {
-        const key =
-          row.id != null ? `id:${row.id}` : `k:${row.drgNo}::${row.revision}`;
+        const dr = (row.drgNo || row.drawingNo || "").toString().trim();
+        const rev = (row.revision || row.rev || "").toString().trim();
+        const cat = (row.category || "").toString().trim();
+        const key = `${dr}::${rev}::${cat}`;
         if (!seenKeys.has(key)) {
           seenKeys.add(key);
           deduped.push(row);
         }
       });
 
-      // Build Excel workbook (exact same format as createCompleteLogBlob)
+      // Fetch project for header (already in state, use projectData)
+      const project = projectData;
+
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet("Drawing Complete Log");
 
-      // Top header block from Project (before table)
-      const projectTitle =
-        projectData?.name ||
-        projectData?.description ||
-        projectData?.projectNo ||
-        "";
-      const fabricatorName =
-        projectData?.jobName ||
-        projectData?.client?.name ||
-        projectData?.clientName ||
-        "";
-      const fabricatorJobNo =
-        projectData?.projectNo ||
-        projectData?.ClientprojectNo ||
-        projectData?.clientProjectNo ||
-        "";
-      const fabricatorCoordinator =
-        projectData?.clientPM?.name || projectData?.clientPm?.name || "";
-      const solTeamLeader =
-        projectData?.solTL?.name ||
-        projectData?.teamLeader ||
-        projectData?.teamLead ||
-        "";
-      const solJobNo = projectData?.solProjectNo || projectData?.solJobNo || "";
+      // Top header block (exact match from TransmittalForm.createCompleteLogBlob)
+      const projectTitle = project?.name || project?.description || project?.projectNo || "";
+      const fabricatorName = project?.jobName || project?.client?.name || project?.clientName || "";
+      const fabricatorJobNo = project?.projectNo || project?.ClientprojectNo || project?.clientProjectNo || "";
+      const fabricatorCoordinator = project?.clientPM?.name || project?.clientPm?.name || "";
+      const solTeamLeader = project?.solTL?.name || project?.teamLeader || project?.teamLead || "";
+      const solJobNo = project?.solProjectNo || project?.solJobNo || "";
 
       const headerLines = [
         projectTitle || "",
@@ -188,7 +191,7 @@ const CompleteLog = () => {
       // Blank row between header block and table
       ws.addRow([]);
 
-      // Columns and header (exact match from TransmittalForm)
+      // Columns (exact match from TransmittalForm.createCompleteLogBlob)
       ws.columns = [
         { key: "sn", width: 4 },
         { key: "description", width: 22 },
@@ -231,18 +234,31 @@ const CompleteLog = () => {
         "Rev Remark",
       ]);
       headerRow.font = { bold: true };
-      headerRow.alignment = { vertical: "middle", horizontal: "center" };
+      headerRow.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+      // Cell-level borders on header (exact match from TransmittalForm)
+      headerRow.eachCell((cell, colNumber) => {
+        if (colNumber <= 14) {
+          cell.border = {
+            top: { style: "thin" },
+            left: { style: "thin" },
+            bottom: { style: "thin" },
+            right: { style: "thin" },
+          };
+        }
+      });
 
-      // Group drawings by category header, preserving category order as they appear
-      const categoryOrder = [];
+      // Group by category then sort in desired order (exact match from TransmittalForm)
       const categoryBuckets = new Map();
       deduped.forEach((row) => {
         const header = normalizeCategoryHeader(row.category);
-        if (!categoryBuckets.has(header)) {
-          categoryBuckets.set(header, []);
-          categoryOrder.push(header);
-        }
+        if (!categoryBuckets.has(header)) categoryBuckets.set(header, []);
         categoryBuckets.get(header).push(row);
+      });
+
+      const desiredOrder = ["ANCHOR BOLT & ERECTION DRAWINGS", "SHOP DRAWINGS", "PART DRAWINGS", "OTHER"];
+      const categoryOrder = [];
+      desiredOrder.forEach((cat) => {
+        if (categoryBuckets.has(cat)) categoryOrder.push(cat);
       });
 
       let snCounter = 1;
@@ -251,7 +267,7 @@ const CompleteLog = () => {
         const bucket = categoryBuckets.get(catHeader) || [];
         if (!bucket.length) return;
 
-        // Section header row for this category
+        // Section header row (exact match from TransmittalForm)
         const section = ws.addRow([catHeader]);
         section.font = { bold: true };
         section.alignment = { vertical: "middle", horizontal: "center" };
@@ -270,90 +286,60 @@ const CompleteLog = () => {
 
         bucket.forEach((row) => {
           const sn =
-            row.serial_no != null && row.serial_no !== 0
-              ? row.serial_no
-              : snCounter++;
-          const baseDesc =
-            row.description ||
-            row.title ||
-            row.item ||
-            row.desc ||
-            "";
-          const isVoid = row.void || (row.remark && row.remark.toUpperCase().includes("[VOID]"));
-          const isHold = row.hold || (row.remark && row.remark.toUpperCase().includes("[HOLD]"));
-          let description = baseDesc;
-          if (isVoid && !baseDesc.toUpperCase().includes("[VOID]")) description = `${baseDesc} [VOID]`.trim();
-          else if (isHold && !baseDesc.toUpperCase().includes("[HOLD]")) description = `${baseDesc} [HOLD]`.trim();
+            row.serial_no != null && row.serial_no !== 0 ? row.serial_no : snCounter++;
+          const remark = row.remark || row.status || "";
+          const remarkUp = remark.toUpperCase();
+          let description = row.description || row.title || row.item || row.desc || "";
+          if (remarkUp.includes("[VOID]") && !description.toUpperCase().includes("[VOID]"))
+            description = `${description} [VOID]`.trim();
+          else if (remarkUp.includes("[HOLD]") && !description.toUpperCase().includes("[HOLD]"))
+            description = `${description} [HOLD]`.trim();
           const drawingNo = row.drgNo || row.drawingNo || "";
-          const assyQty =
-            typeof row.assy_qty === "number" ? row.assy_qty : ""; // Keep empty if null/undefined
+          const assyQty = typeof row.assy_qty === "number" ? row.assy_qty : "";
           const rev = row.revision || row.rev || "";
-          const finish = row.finish || "";
+          const finish = row.finish && row.finish.trim() ? row.finish.trim() : "";
           const dateApproval = formatDateDdmmyy(row.date_sent_for_approval);
           const dateFabField = formatDateDdmmyy(row.date_sent_for_fab_field);
-          let remark = row.remark || row.status || "";
-          // Prevent duplicate [VOID] or [HOLD] in remark
-          if (remark && remark.toUpperCase().includes("[VOID]")) {
-            remark = remark.replace(/\s*\[VOID\]\s*/gi, " ").replace(/\s+/g, " ").trim() + " [VOID]";
-          } else if (remark && remark.toUpperCase().includes("[HOLD]")) {
-            remark = remark.replace(/\s*\[HOLD\]\s*/gi, " ").replace(/\s+/g, " ").trim() + " [HOLD]";
-          }
           const mod = row.mod || row.modBy || row.modeler || "";
           const det = row.det || row.detailer || "";
           const chk = row.chk || row.checker || "";
-          const sheetSize = row.sheet_size || row.sheetName || row.sheetSize || "";
+          const sheetSize = mmToInches(row.sheet_size || row.sheetName || row.sheetSize || "") || "";
           const revRemark = row.rev_remark || row.revRemarks || "";
 
-          const added = ws.addRow([
-            sn,
-            description,
-            drawingNo,
-            assyQty,
-            rev,
-            finish,
-            dateApproval,
-            dateFabField,
-            remark,
-            mod,
-            det,
-            chk,
-            sheetSize,
-            revRemark,
-          ]);
+          const cellValues = [
+            sn, description, drawingNo, assyQty, rev, finish,
+            dateApproval, dateFabField, remark, mod, det, chk, sheetSize, revRemark,
+          ];
 
-          added.alignment = {
-            vertical: "middle",
-            horizontal: "left",
-            wrapText: true,
-          };
-          added.border = {
-            top: { style: "thin" },
-            left: { style: "thin" },
-            bottom: { style: "thin" },
-            right: { style: "thin" },
-          };
+          const added = ws.addRow(cellValues);
+          added.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+
+          // Cell-level borders on data rows (exact match from TransmittalForm)
+          added.eachCell((cell, colNumber) => {
+            if (colNumber <= 14) {
+              cell.border = {
+                top: { style: "thin" },
+                left: { style: "thin" },
+                bottom: { style: "thin" },
+                right: { style: "thin" },
+              };
+            }
+          });
         });
       });
 
-      // Generate and download Excel
       const buffer = await wb.xlsx.writeBuffer();
       const blob = new Blob([buffer], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       });
 
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-      const projectNameSafe = (
-        projectData?.name ||
-        projectData?.projectNo ||
-        "Project"
-      )
-        .replace(/[<>:"/\\|?*\u0000-\u001F]/g, "")
+      const projectNameSafe = (project?.name || project?.projectNo || "Project")
+        .replace(/[<>:"/\\|?* -]/g, "")
         .trim()
         .replace(/\s+/g, " ");
 
-      const fileName = `${dateStr}_${projectNameSafe}_Complete_Log.xlsx`;
-      saveAs(blob, fileName);
-
+      saveAs(blob, `${dateStr}_${projectNameSafe}_Complete_Log.xlsx`);
       setLoading(false);
     } catch (err) {
       setError(err.message || "Failed to generate Complete Log");
