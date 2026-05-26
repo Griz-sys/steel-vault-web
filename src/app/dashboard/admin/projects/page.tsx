@@ -118,7 +118,9 @@ function ProjectRow({
 }) {
   const [open, setOpen] = useState(false);
   const client = clientsMap ? clientsMap[String(project.clientId)] : null;
-  const isAdmin = String(currentUser?.userType || "").toLowerCase() === "admin";
+  const isAdmin = ["admin", "sol_client_manager"].includes(
+    String(currentUser?.userType || "").toLowerCase()
+  );
   const isAssignedTL =
     currentUser && Number(project?.solTLId) === Number(currentUser.id);
   return (

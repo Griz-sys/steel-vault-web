@@ -37,12 +37,16 @@ export default function EmployeeRFIPage() {
   const [form, setForm] = useState({ rfinumber: "", remark: "", status: "ASKED" });
   const [attachmentFile, setAttachmentFile] = useState(null);
 
-  // Load TL's projects
+  // Load projects — all for admin/sol_client_manager, TL-scoped for employees
   useEffect(() => {
     const load = async () => {
       try {
         setLoadingProjects(true);
-        const res = await fetch("/api/projects?scope=tl");
+        const meRes = await fetch("/api/users/me");
+        const me = meRes.ok ? await meRes.json() : null;
+        const userType = String(me?.userType || "").toLowerCase();
+        const fetchAll = userType === "admin" || userType === "sol_client_manager";
+        const res = await fetch(fetchAll ? "/api/projects" : "/api/projects?scope=tl");
         const data = res.ok ? await res.json() : [];
         setProjects(Array.isArray(data) ? data : []);
       } catch {
