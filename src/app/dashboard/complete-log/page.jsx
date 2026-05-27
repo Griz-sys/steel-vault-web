@@ -280,8 +280,18 @@ const CompleteLog = () => {
             row.item ||
             row.desc ||
             "";
-          const isVoid = row.void || (row.remark && row.remark.toUpperCase().includes("[VOID]"));
-          const isHold = row.hold || (row.remark && row.remark.toUpperCase().includes("[HOLD]"));
+          const remarkUpper = (row.remark || "").toUpperCase();
+          const descUpper = (baseDesc || "").toUpperCase();
+          const isVoid =
+            row.void === true ||
+            remarkUpper.includes("[VOID]") ||
+            remarkUpper === "VOID" ||
+            descUpper.includes("[VOID]");
+          const isHold =
+            row.hold === true ||
+            remarkUpper.includes("[HOLD]") ||
+            remarkUpper === "HOLD" ||
+            descUpper.includes("[HOLD]");
           let description = baseDesc;
           if (isVoid && !baseDesc.toUpperCase().includes("[VOID]")) description = `${baseDesc} [VOID]`.trim();
           else if (isHold && !baseDesc.toUpperCase().includes("[HOLD]")) description = `${baseDesc} [HOLD]`.trim();
@@ -327,12 +337,19 @@ const CompleteLog = () => {
             horizontal: "left",
             wrapText: true,
           };
-          added.border = {
-            top: { style: "thin" },
-            left: { style: "thin" },
-            bottom: { style: "thin" },
-            right: { style: "thin" },
-          };
+          added.eachCell((cell, colNumber) => {
+            if (colNumber <= 14) {
+              cell.border = {
+                top: { style: "thin" },
+                left: { style: "thin" },
+                bottom: { style: "thin" },
+                right: { style: "thin" },
+              };
+              if (isVoid || isHold) {
+                cell.font = { color: { argb: "FFFF0000" } };
+              }
+            }
+          });
         });
       });
 

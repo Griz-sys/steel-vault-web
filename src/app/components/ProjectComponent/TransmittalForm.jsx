@@ -726,14 +726,17 @@ const TransmittalForm = () => {
         chk: src.chk || src.checker || d.checker || "",
         sheet_size: mmToInches(src.sheet_size || src.sheetSize || d.sheetSize || "") || "",
         rev_remark: src.rev_remark || src.revRemarks || "",
+        void: d.void || false,
+        hold: d.hold || false,
       };
     });
 
-    // then dedupe by drgNo+revision+category so that rows already saved to DB
-    // (present in rowsAll) are not duplicated by the matching uiRows entry.
+    // uiRows go first so current-transmittal annotations ([VOID]/[HOLD]) take priority
+    // over any matching DB row that hasn't been annotated yet. DB-only rows (not in the
+    // current transmittal) are appended after and fill in the history.
     // NOTE: do NOT use the DB id as the key — id-based dedup prevents cross-dedup
     // between DB rows (which have an id) and UI rows (which have no id).
-    const combined = [...(Array.isArray(rowsAll) ? rowsAll : []), ...uiRows];
+    const combined = [...uiRows, ...(Array.isArray(rowsAll) ? rowsAll : [])];
     const seenKeys = new Set();
     const deduped = [];
     combined.forEach((row) => {
@@ -1006,7 +1009,14 @@ const TransmittalForm = () => {
           horizontal: "left",
           wrapText: true,
         };
-        
+
+        const isVoidOrHold =
+          row.void || row.hold ||
+          (remark).toUpperCase().includes("[VOID]") ||
+          (remark).toUpperCase().includes("[HOLD]") ||
+          (description).toUpperCase().includes("[VOID]") ||
+          (description).toUpperCase().includes("[HOLD]");
+
         // Apply borders only to columns A-N (1-14)
         added.eachCell((cell, colNumber) => {
           if (colNumber <= 14) {
@@ -1016,6 +1026,9 @@ const TransmittalForm = () => {
               bottom: { style: "thin" },
               right: { style: "thin" },
             };
+            if (isVoidOrHold) {
+              cell.font = { color: { argb: "FFFF0000" } };
+            }
           }
         });
       });
@@ -1089,6 +1102,8 @@ const TransmittalForm = () => {
         chk: src.chk || src.checker || d.checker || "",
         sheet_size: mmToInches(src.sheet_size || src.sheetSize || d.sheetSize || "") || "",
         rev_remark: src.rev_remark || src.revRemarks || "",
+        void: d.void || false,
+        hold: d.hold || false,
       };
     });
 
@@ -1350,7 +1365,14 @@ const TransmittalForm = () => {
           horizontal: "left",
           wrapText: true,
         };
-        
+
+        const isVoidOrHold =
+          row.void || row.hold ||
+          (remark).toUpperCase().includes("[VOID]") ||
+          (remark).toUpperCase().includes("[HOLD]") ||
+          (description).toUpperCase().includes("[VOID]") ||
+          (description).toUpperCase().includes("[HOLD]");
+
         // Apply borders only to columns A-N (1-14)
         added.eachCell((cell, colNumber) => {
           if (colNumber <= 14) {
@@ -1360,6 +1382,9 @@ const TransmittalForm = () => {
               bottom: { style: "thin" },
               right: { style: "thin" },
             };
+            if (isVoidOrHold) {
+              cell.font = { color: { argb: "FFFF0000" } };
+            }
           }
         });
       });
@@ -2060,7 +2085,12 @@ const TransmittalForm = () => {
               .filter(Boolean),
             issueDate: formatToMmDdYyyy(),
             // Extended metadata from parsed Excel / UI
-            description: src.description || src.item || d.desc || "",
+            description: (() => {
+              const base = src.description || src.item || d.desc || "";
+              if (d.void && !base.toUpperCase().includes("[VOID]")) return `${base} [VOID]`.trim();
+              if (d.hold && !base.toUpperCase().includes("[HOLD]")) return `${base} [HOLD]`.trim();
+              return base;
+            })(),
             assy_qty:
               typeof src.assy_qty === "number"
                 ? src.assy_qty
@@ -2070,7 +2100,7 @@ const TransmittalForm = () => {
               src.date_sent_for_approval || d.dateSentForApproval || null,
             date_sent_for_fab_field:
               src.date_sent_for_fab_field || d.dateSentForFab || null,
-            remark: d.void ? d.remark : (src.remark || src.status || d.remark || ""),
+            remark: d.remark || src.remark || src.status || "",
             mod: src.mod || src.modBy || src.modeler || "",
             det: src.det || src.detailer || d.detailer || "",
             chk: src.chk || src.checker || d.checker || "",

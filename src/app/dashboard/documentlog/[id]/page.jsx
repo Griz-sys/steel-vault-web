@@ -427,9 +427,20 @@ export default function DocumentLogPage() {
           const remark = row.remark || row.status || "";
           const remarkUp = remark.toUpperCase();
           let description = row.description || row.title || row.item || row.desc || "";
-          if (remarkUp.includes("[VOID]") && !description.toUpperCase().includes("[VOID]"))
+          const descUp = description.toUpperCase();
+          const isVoid =
+            row.void === true ||
+            remarkUp.includes("[VOID]") ||
+            remarkUp === "VOID" ||
+            descUp.includes("[VOID]");
+          const isHold =
+            row.hold === true ||
+            remarkUp.includes("[HOLD]") ||
+            remarkUp === "HOLD" ||
+            descUp.includes("[HOLD]");
+          if (isVoid && !descUp.includes("[VOID]"))
             description = `${description} [VOID]`.trim();
-          else if (remarkUp.includes("[HOLD]") && !description.toUpperCase().includes("[HOLD]"))
+          else if (isHold && !descUp.includes("[HOLD]"))
             description = `${description} [HOLD]`.trim();
           const drawingNo = row.drgNo || row.drawingNo || "";
           const assyQty = typeof row.assy_qty === "number" ? row.assy_qty : "";
@@ -457,6 +468,9 @@ export default function DocumentLogPage() {
                 bottom: { style: "thin" },
                 right: { style: "thin" },
               };
+              if (isVoid || isHold) {
+                cell.font = { color: { argb: "FFFF0000" } };
+              }
             }
           });
         });
