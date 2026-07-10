@@ -119,7 +119,7 @@ const PersonalInformation = ({ readOnly = false }) => {
           label: 'User Type',
           key: 'userType',
           select: true,
-          options: ['employee', 'client'],
+          options: ['employee', 'client', 'sol_client_manager'],
         },
       ],
     },

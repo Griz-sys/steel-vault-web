@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import TableComponent from '../Table';
 import SearchFilter from '../SearchFilter';
 import { useRouter } from 'next/navigation';
+import { isUserProjectClientPm } from '../../../lib/clientPmUtils';
 
 const DesignDrawing = () => {
   const [selectedFile, setSelectedFile] = useState(null);
@@ -112,11 +113,9 @@ const DesignDrawing = () => {
           const projectsRes = await fetch(`/api/projects?clientId=${user.clientId}`);
           if (projectsRes.ok) {
             const projectsData = await projectsRes.json();
-            const uid = Number(user.id);
-            const assigned = (Array.isArray(projectsData) ? projectsData : []).filter((p) => {
-              const pm = p?.clientPm ?? p?.clientPM ?? p?.clientpm ?? p?.client_pm;
-              return pm != null && Number(pm) === uid;
-            });
+            const assigned = (Array.isArray(projectsData) ? projectsData : []).filter((p) =>
+              isUserProjectClientPm(p, user.id)
+            );
             if (mounted) setProjects(assigned);
           }
         }

@@ -8,7 +8,7 @@ export default async function DashboardHomeRedirect() {
 
   const type = String(session.user?.userType || '').toLowerCase();
   // Admin and employees use the same dashboard for now
-  if (type.includes('client')) {
+  if (type === 'client') {
     redirect('/clients/view-files');
   }
 

@@ -218,27 +218,11 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
               </div>
 
               <div>
-                <div className="font-semibold">Pankaj Goel</div>
-                <div>Managing Partner</div>
-                <div>Skype: p</div>
-                <div>Ph: (+1) 630.659.7862</div>
-                <div>Email: <a href="mailto:pgoel@sol-mail.net" className="text-cyan-800 underline">pgoel@sol-mail.net</a></div>
-              </div>
-
-              <div>
                 <div className="font-semibold">MK Mishra</div>
                 <div>Managing Partner</div>
                 <div>Skype: mk_sol</div>
                 <div>Ph: (+1) 602.490.0739</div>
                 <div>Email: <a href="mailto:mk@sol-mail.net" className="text-cyan-800 underline">mk@sol-mail.net</a></div>
-              </div>
-
-              <div>
-                <div className="font-semibold">Marieta Tat</div>
-                <div>Senior Project Manager</div>
-                <div>Skype: marieta.tat1</div>
-                <div>Ph: (+1) 864.266.8467</div>
-                <div>Email: <a href="mailto:tat@ussol.net" className="text-cyan-800 underline">tat@ussol.net</a></div>
               </div>
 
               <div>
@@ -256,16 +240,9 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
             <div className="space-y-3">
               <div>
                 <div className="font-semibold">US Office 1</div>
-                <div>P.O. Box 6504</div>
-                <div>Glendale, AZ 85312-6504</div>
+                <div>2111 E Baseline Rd Ste B7</div>
+                <div>Tempe, Arizona - 85283</div>
                 <div>Tel: (+1) 480.734.5384</div>
-              </div>
-
-              <div>
-                <div className="font-semibold">US Office 2</div>
-                <div>1600 N. Randall Rd, Suite 155</div>
-                <div>Elgin, IL 60123</div>
-                <div>Tel: (+1) 630.659.7862</div>
               </div>
 
               <div>

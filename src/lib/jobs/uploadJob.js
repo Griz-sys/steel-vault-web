@@ -22,6 +22,7 @@ export async function handleUploadJob(job, prisma) {
     logType = 'EMPLOYEE_UPLOAD',
     fileType,
     fileSize = 0,
+    linkEntries, // [{drgNo, revision}] - drawings bundled into this file (zip uploads)
   } = payload;
 
   if (!fileName) {
@@ -52,6 +53,39 @@ export async function handleUploadJob(job, prisma) {
     } catch (e) {
       console.error('Failed to create DocumentLog:', e);
       throw new Error(`Failed to log upload: ${e.message}`);
+    }
+
+    // Stamp documentLogId onto every ProjectDrawing row bundled into this
+    // upload (transmittal ZIPs), so the file<->zip link is exact. Done here,
+    // server-side, right after the DocumentLog row is created - no separate
+    // client-side call required, so it can't be skipped by a stale browser
+    // bundle or a missed network request.
+    if (Array.isArray(linkEntries) && linkEntries.length && Number.isFinite(cleanProjectId)) {
+      try {
+        // Trim both fields: ProjectDrawing rows are saved with trimmed values
+        // (see projectDrawingsJob.js), but linkEntries comes straight from the
+        // on-screen table and can carry incidental whitespace from Excel data.
+        const orConditions = linkEntries
+          .filter((e) => e && e.drgNo)
+          .map((e) => {
+            const trimmedRev = e.revision != null ? String(e.revision).trim() : '';
+            return {
+              drgNo: String(e.drgNo).trim(),
+              revision: trimmedRev !== '' ? trimmedRev : null,
+            };
+          });
+        if (orConditions.length) {
+          const where = { projectId: BigInt(cleanProjectId), OR: orConditions };
+          if (cleanPackageId != null) where.packageId = BigInt(cleanPackageId);
+          const linkResult = await prisma.projectDrawing.updateMany({
+            where,
+            data: { documentLogId: record.id },
+          });
+          console.log(`[uploadJob] Linked ${linkResult.count} ProjectDrawing row(s) to DocumentLog ${record.id}`);
+        }
+      } catch (linkErr) {
+        console.warn('[uploadJob] Failed to link ProjectDrawing rows to DocumentLog:', linkErr?.message || linkErr);
+      }
     }
 
     function serializeForJson(value) {

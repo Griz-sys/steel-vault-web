@@ -36,20 +36,21 @@ model Client {
 }
 
 model User {
-  id            Int       @id @default(autoincrement())
-  name          String
-  email         String    @unique
-  password      String
-  userType      String
-  clientId      Int?
-  contactNo     String?
-  address       String?
-  gender        String?
-  teaminfo      Json?
-  createdAt     DateTime  @default(now())
-  relievedDate  DateTime?
-  solTLProjects Project[] @relation("UserSolTL")
-  client        Client?   @relation("ClientUsers", fields: [clientId], references: [id])
+  id                Int               @id @default(autoincrement())
+  name              String
+  email             String            @unique
+  password          String
+  userType          String
+  clientId          Int?
+  contactNo         String?
+  address           String?
+  gender            String?
+  teaminfo          Json?
+  createdAt         DateTime          @default(now())
+  relievedDate      DateTime?
+  solTLProjects     Project[]         @relation("UserSolTL")
+  client            Client?           @relation("ClientUsers", fields: [clientId], references: [id])
+  clientPmProjects  ProjectClientPM[]
 }
 
 model Project {
@@ -87,7 +88,23 @@ model Project {
   projectDrawings    ProjectDrawing[]
   client             Client           @relation("ClientProjects", fields: [clientId], references: [id])
   solTL              User?            @relation("UserSolTL", fields: [solTLId], references: [id])
-  clientPm           Int?
+  clientPm           Int? // Legacy single Client PM id; kept in sync with clientPMs[0] for backward compatibility
+  clientPMs          ProjectClientPM[]
+}
+
+// Join table allowing a project to be assigned to multiple Client PM users
+model ProjectClientPM {
+  id        Int      @id @default(autoincrement())
+  projectId BigInt
+  userId    Int
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
 }
 
 model DocumentLog {
@@ -106,6 +123,7 @@ model DocumentLog {
   urlExpiry   DateTime? // Track when signed URL expires
   client      Client   @relation(fields: [clientId], references: [id])
   project     Project  @relation(fields: [projectId], references: [id])
+  drawings    ProjectDrawing[] // Files (ProjectDrawing rows) published as part of this zip, when known
 }
 
 model Upload {
@@ -155,14 +173,17 @@ model ProjectDrawing {
   sheet_size              String?
   rev_remark              String?
   superseded_by           BigInt?
+  documentLogId           Int? // Exact zip this file was published in, when known (set at publish time; nullable/best-effort for older rows)
 
-  client  Client? @relation(fields: [clientId], references: [id])
-  project Project @relation(fields: [projectId], references: [id])
-  package ProjectPackage? @relation(fields: [packageId], references: [id])
+  client      Client?      @relation(fields: [clientId], references: [id])
+  project     Project      @relation(fields: [projectId], references: [id])
+  package     ProjectPackage? @relation(fields: [packageId], references: [id])
+  documentLog DocumentLog? @relation(fields: [documentLogId], references: [id], onDelete: SetNull)
 
   @@index([projectId])
   @@index([packageId])
   @@index([superseded_by])
+  @@index([documentLogId])
 }
 
 model ProjectPackage {

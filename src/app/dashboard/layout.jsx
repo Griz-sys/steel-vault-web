@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import Navbar from "../components/navbar";
 import Footer from "../components/footer";
 import Sidebar from "../components/sidebar";
+import DrawingStoreResetWatcher from "../components/DrawingStoreResetWatcher";
 
 export default async function DashboardLayout({ children }) {
   // 🔐 Protect dashboard pages
@@ -16,6 +17,7 @@ export default async function DashboardLayout({ children }) {
 
   return (
     <div className="flex flex-col h-screen w-full">
+      <DrawingStoreResetWatcher />
       <Navbar isLoggedIn={true} adminOnly={false} />
       <div className="flex flex-1 overflow-hidden">
         <Sidebar initialUserType={session?.user?.userType || null} />

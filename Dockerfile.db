@@ -9,7 +9,14 @@ RUN touch /var/log/db-backup.log && chmod 666 /var/log/db-backup.log
 # Add the cron job at build time
 RUN echo "0 3 * * * /usr/local/bin/backup-db.sh >> /var/log/db-backup.log 2>&1" | crontab -
 
-# Create entrypoint script that starts both crond and postgres
-RUN echo '#!/bin/sh\nset -e\ncrond -f -l 2 &\nexec docker-entrypoint.sh postgres' > /usr/local/bin/start.sh && chmod +x /usr/local/bin/start.sh
+# Create entrypoint script properly
+RUN cat > /usr/local/bin/start.sh << 'EOF'
+#!/bin/sh
+set -e
+crond -f -l 2 &
+exec docker-entrypoint.sh postgres
+EOF
+
+RUN chmod +x /usr/local/bin/start.sh
 
 ENTRYPOINT ["/usr/local/bin/start.sh"]

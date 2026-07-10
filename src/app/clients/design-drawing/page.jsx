@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Sidebar from "../../components/sidebar";
 import Footer from "../../components/footer";
 import Navbar from "../../components/navbar";
+import { isUserProjectClientPm } from "../../../lib/clientPmUtils";
 
 const DesignDrawingPage = () => {
   const [selectedFile, setSelectedFile] = useState(null);
@@ -127,8 +128,8 @@ const DesignDrawingPage = () => {
         if (me && me.userType) {
           const type = String(me.userType).toLowerCase();
 
-          // Admin: see all projects
-          if (type.includes('admin')) {
+          // Admin / SOL Client Manager: see all projects
+          if (type.includes('admin') || type === 'sol_client_manager') {
             try {
               const pr = await fetch('/api/projects');
               if (!pr.ok) return;
@@ -147,12 +148,10 @@ const DesignDrawingPage = () => {
               const pr = await fetch(`/api/projects?clientId=${clientId}`);
               if (!pr.ok) return;
               let projData = await pr.json();
-              // Filter to only projects where this user is the client PM
-              const uid = Number(me.id);
-              projData = (Array.isArray(projData) ? projData : []).filter((p) => {
-                const pm = p?.clientPm ?? p?.clientPM ?? p?.clientpm ?? p?.client_pm;
-                return pm != null && Number(pm) === uid;
-              });
+              // Filter to only projects where this user is one of the assigned Client PMs
+              projData = (Array.isArray(projData) ? projData : []).filter((p) =>
+                isUserProjectClientPm(p, me.id)
+              );
               setProjects(projData);
             } catch (e) {
               // ignore
@@ -165,11 +164,7 @@ const DesignDrawingPage = () => {
               const pr = await fetch('/api/projects');
               if (!pr.ok) return;
               let projData = await pr.json();
-              const uid = Number(me.id);
-              projData = (projData || []).filter((p) => {
-                const pm = p?.clientPm ?? p?.clientPM ?? p?.clientpm ?? p?.client_pm;
-                return pm != null && Number(pm) === uid;
-              });
+              projData = (projData || []).filter((p) => isUserProjectClientPm(p, me.id));
               setProjects(Array.isArray(projData) ? projData : []);
             } catch (e) {
               // ignore

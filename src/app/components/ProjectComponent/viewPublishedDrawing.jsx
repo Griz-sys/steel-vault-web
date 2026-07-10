@@ -41,8 +41,14 @@ const viewPublishedDrawing = () => {
   (clientsData || []).forEach(c => { cMap[c.id] = c.name || c.clientName || c.id; });
         setClientMap(cMap);
 
+        // Only show transmittal ZIP uploads (published drawings), not per-file
+        // or admin/employee upload log entries.
+        const transmittalLogs = (logsData || []).filter(
+          (log) => log.logType === 'TRANSMITTAL'
+        );
+
         // Add serial number, project name, client name, formatted date/time
-        const logsWithNames = (logsData || []).map((log, idx) => ({
+        const logsWithNames = transmittalLogs.map((log, idx) => ({
           slno: idx + 1,
           clientName: cMap[log.clientId] || log.clientId,
           projectName: pMap[log.projectId] || log.projectId,

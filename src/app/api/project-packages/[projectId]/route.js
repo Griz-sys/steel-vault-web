@@ -21,7 +21,7 @@ export async function GET(req, { params }) {
     const currentUser = session?.user;
     if (currentUser) {
       const userType = String(currentUser?.userType || '').toLowerCase();
-      const isAdmin = userType === 'admin';
+      const isAdmin = userType === 'admin' || userType === 'sol_client_manager';
       
       if (!isAdmin) {
         // Check if user is the assigned TL for this project

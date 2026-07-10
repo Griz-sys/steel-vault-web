@@ -5,6 +5,7 @@ import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
+import { getClientPmNames } from "@/lib/clientPmUtils";
 
 const CompleteLog = () => {
   const router = useRouter();
@@ -161,8 +162,7 @@ const CompleteLog = () => {
         projectData?.ClientprojectNo ||
         projectData?.clientProjectNo ||
         "";
-      const fabricatorCoordinator =
-        projectData?.clientPM?.name || projectData?.clientPm?.name || "";
+      const fabricatorCoordinator = getClientPmNames(projectData);
       const solTeamLeader =
         projectData?.solTL?.name ||
         projectData?.teamLeader ||
@@ -440,7 +440,7 @@ const CompleteLog = () => {
           <div>
             <span className="text-gray-600 font-semibold">Client PM:</span>
             <p className="text-gray-800">
-              {projectData.clientPM?.name || projectData.clientPm?.name || "-"}
+              {getClientPmNames(projectData) || "-"}
             </p>
           </div>
         </div>

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import TableComponent from "@/app/components/Table";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
-import { Loader2 } from "lucide-react";
+import { Loader2, Search, X, Download } from "lucide-react";
+import { getClientPmNames } from "@/lib/clientPmUtils";
 export default function DocumentLogPage() {
   const { id } = useParams();
   const router = useRouter();
@@ -16,6 +17,13 @@ export default function DocumentLogPage() {
   const [completeLogError, setCompleteLogError] = useState(null);
   const [project, setProject] = useState(null);
   const progressTimeouts = useRef({});
+
+  // "View All Files" popup state
+  const [showFilesModal, setShowFilesModal] = useState(false);
+  const [allFilesLoading, setAllFilesLoading] = useState(false);
+  const [allFilesError, setAllFilesError] = useState(null);
+  const [allFiles, setAllFiles] = useState([]);
+  const [fileSearch, setFileSearch] = useState("");
 
   useEffect(() => {
     async function fetchLogs() {
@@ -301,8 +309,7 @@ export default function DocumentLogPage() {
         project?.jobName || project?.client?.name || project?.clientName || "";
       const fabricatorJobNo =
         project?.projectNo || project?.ClientprojectNo || project?.clientProjectNo || "";
-      const fabricatorCoordinator =
-        project?.clientPM?.name || project?.clientPm?.name || "";
+      const fabricatorCoordinator = getClientPmNames(project);
       const solTeamLeader =
         project?.solTL?.name || project?.teamLeader || project?.teamLead || "";
       const solJobNo = project?.solProjectNo || project?.solJobNo || "";
@@ -499,6 +506,104 @@ export default function DocumentLogPage() {
     }
   };
 
+  // Transmittal ZIPs for this project (from the already-loaded `logs`).
+  const transmittalZips = useMemo(
+    () =>
+      logs.filter((l) => {
+        const t = String(l.logType || "").toUpperCase();
+        return t === "TRANSMITTAL" || t === "TRANSMITTAL_ZIP";
+      }),
+    [logs]
+  );
+
+  // Files published from now on carry an exact ProjectDrawing.documentLogId
+  // link to the zip they were bundled into (stamped at publish time). Older
+  // files that predate that link fall back to a best-effort match: same
+  // submittal package, closest transmittal ZIP uploaded on/after the file was
+  // last attached.
+  const findZipForFile = (fileRow) => {
+    if (fileRow.documentLogId != null) {
+      const exact = transmittalZips.find(
+        (z) => String(z.id) === String(fileRow.documentLogId)
+      );
+      if (exact) return { zip: exact, exact: true };
+    }
+
+    const pkgId = fileRow.packageId;
+    if (pkgId == null) return null;
+    const candidates = transmittalZips.filter(
+      (z) => z.packageId != null && String(z.packageId) === String(pkgId)
+    );
+    if (!candidates.length) return null;
+
+    const fileDate = fileRow.lastAttachedAt
+      ? new Date(fileRow.lastAttachedAt)
+      : fileRow.issueDate
+      ? new Date(fileRow.issueDate)
+      : null;
+
+    if (fileDate && !isNaN(fileDate)) {
+      const onOrAfter = candidates
+        .filter((z) => new Date(z.uploadedAt) >= fileDate)
+        .sort((a, b) => new Date(a.uploadedAt) - new Date(b.uploadedAt));
+      if (onOrAfter.length) return { zip: onOrAfter[0], exact: false };
+    }
+    // Fall back to the most recent zip published in the same package
+    const fallback = candidates.sort(
+      (a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt)
+    )[0];
+    return fallback ? { zip: fallback, exact: false } : null;
+  };
+
+  // Load every individual file (ProjectDrawing row) uploaded for this project,
+  // the same source data used by "Download Complete Log".
+  const handleOpenFilesModal = async () => {
+    setShowFilesModal(true);
+    if (allFiles.length || allFilesLoading) return;
+    setAllFilesLoading(true);
+    setAllFilesError(null);
+    try {
+      const res = await fetch(
+        `/api/project-drawings?projectId=${encodeURIComponent(id)}&all=1`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) throw new Error("Failed to fetch files");
+      const rows = (await res.json()) || [];
+
+      const seen = new Set();
+      const deduped = [];
+      (Array.isArray(rows) ? rows : []).forEach((row) => {
+        const key = row.id != null ? `id:${row.id}` : `k:${row.drgNo}::${row.revision}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        if (row.fileName) deduped.push(row);
+      });
+      deduped.sort((a, b) =>
+        String(a.fileName || "").localeCompare(String(b.fileName || ""), undefined, { numeric: true })
+      );
+      setAllFiles(deduped);
+    } catch (e) {
+      setAllFilesError(e.message || "Failed to load files");
+    } finally {
+      setAllFilesLoading(false);
+    }
+  };
+
+  const filteredFiles = useMemo(() => {
+    const q = fileSearch.trim().toLowerCase();
+    if (!q) return allFiles;
+    return allFiles.filter((f) => {
+      const match = findZipForFile(f);
+      return (
+        String(f.fileName || "").toLowerCase().includes(q) ||
+        String(f.drgNo || "").toLowerCase().includes(q) ||
+        String(f.revision || "").toLowerCase().includes(q) ||
+        String(match?.zip?.fileName || "").toLowerCase().includes(q)
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allFiles, fileSearch, transmittalZips]);
+
   return (
     <div className="p-6">
       <div className="flex items-center justify-between mb-6">
@@ -508,23 +613,32 @@ export default function DocumentLogPage() {
             : `Document Log for Project ${id}`
           }
         </h2>
-        <button
-          onClick={handleDownloadCompleteLog}
-          disabled={completeLogLoading}
-          className="bg-[#176993] hover:bg-[#145a80] text-white px-4 py-2 rounded text-sm font-semibold flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {completeLogLoading ? (
-            <>
-              <Loader2 className="animate-spin w-4 h-4" />
-              Generating...
-            </>
-          ) : (
-            <>
-            
-              Download Complete Log
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleOpenFilesModal}
+            className="bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded text-sm font-semibold flex items-center gap-2"
+          >
+            <Search className="w-4 h-4" />
+            View All Files
+          </button>
+          <button
+            onClick={handleDownloadCompleteLog}
+            disabled={completeLogLoading}
+            className="bg-[#176993] hover:bg-[#145a80] text-white px-4 py-2 rounded text-sm font-semibold flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {completeLogLoading ? (
+              <>
+                <Loader2 className="animate-spin w-4 h-4" />
+                Generating...
+              </>
+            ) : (
+              <>
+
+                Download Complete Log
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {completeLogError && (
@@ -588,6 +702,103 @@ export default function DocumentLogPage() {
         ]}
       />
 
+      {showFilesModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-lg w-full max-w-3xl max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between px-5 py-3 border-b">
+              <h3 className="font-bold text-lg">All Uploaded Files</h3>
+              <button
+                onClick={() => setShowFilesModal(false)}
+                className="text-gray-500 hover:text-gray-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={fileSearch}
+                  onChange={(e) => setFileSearch(e.target.value)}
+                  placeholder="Search by file name, drawing no, or revision..."
+                  className="w-full border rounded pl-9 pr-3 py-2 text-sm"
+                />
+              </div>
+              <p className="text-xs text-gray-400 mt-1">
+                Showing {filteredFiles.length} of {allFiles.length} file(s).
+                Files published from now on show the exact zip they were sent in; older files show a best-effort match (marked ~).
+              </p>
+            </div>
+
+            <div className="overflow-auto flex-1">
+              {allFilesLoading ? (
+                <div className="flex items-center justify-center py-10 text-gray-500 gap-2">
+                  <Loader2 className="animate-spin w-4 h-4" /> Loading files...
+                </div>
+              ) : allFilesError ? (
+                <div className="p-4 text-red-600 text-sm">{allFilesError}</div>
+              ) : filteredFiles.length === 0 ? (
+                <div className="p-6 text-center text-gray-400 text-sm">No files found.</div>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 sticky top-0">
+                    <tr className="text-left">
+                      <th className="px-3 py-2 border-b">File Name</th>
+                      <th className="px-3 py-2 border-b">Drawing No</th>
+                      <th className="px-3 py-2 border-b">Rev</th>
+                      <th className="px-3 py-2 border-b">Zip</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredFiles.map((f) => {
+                      const match = findZipForFile(f);
+                      return (
+                        <tr key={f.id} className="border-b last:border-b-0 hover:bg-gray-50">
+                          <td className="px-3 py-2">{f.fileName || "-"}</td>
+                          <td className="px-3 py-2">{f.drgNo || "-"}</td>
+                          <td className="px-3 py-2">{f.revision || "-"}</td>
+                          <td className="px-3 py-2">
+                            {match ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span title={match.exact ? "Exact match" : "Best-effort match (same package, nearest date)"}>
+                                  {!match.exact && <span className="text-amber-500 mr-1">~</span>}
+                                  {match.zip.fileName}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownload(match.zip)}
+                                  disabled={
+                                    downloadProgress[match.zip.id] !== undefined &&
+                                    downloadProgress[match.zip.id] < 100
+                                  }
+                                  title={`Download ${match.zip.fileName}`}
+                                  className="text-gray-500 hover:text-[#176993] disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                  {downloadProgress[match.zip.id] !== undefined &&
+                                  downloadProgress[match.zip.id] < 100 ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Download className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              </span>
+                            ) : (
+                              <span className="text-gray-400 italic">Unknown</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

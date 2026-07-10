@@ -219,12 +219,17 @@ const handleNextClick = () => {
     setMappedDrawings(enrichedDrawings);
 
     // Auto-void rows where any attached PDF filename contains [VOID] (case-insensitive)
+    // OR the drawing's remark/status field contains VOID
     const autoVoided = new Set();
     enrichedDrawings.forEach((drawing, idx) => {
       const hasVoidFile = (drawing.attachedPdfs || []).some(
         (f) => f?.name && f.name.toUpperCase().includes('[VOID]')
       );
-      if (hasVoidFile) autoVoided.add(idx);
+      const remarkUpper = (drawing.remark || '').toUpperCase().trim();
+      const hasVoidRemark = remarkUpper === 'VOID' || remarkUpper === '[VOID]' ||
+        remarkUpper.startsWith('[VOID]') || remarkUpper.startsWith('VOID ') ||
+        remarkUpper.includes('[VOID]');
+      if (hasVoidFile || hasVoidRemark) autoVoided.add(idx);
     });
     if (autoVoided.size > 0) {
       setVoidedRows(prev => {
@@ -235,12 +240,17 @@ const handleNextClick = () => {
     }
 
     // Auto-hold rows where any attached PDF filename contains [HOLD] (case-insensitive)
+    // OR the drawing's remark/status field contains HOLD
     const autoHeld = new Set();
     enrichedDrawings.forEach((drawing, idx) => {
       const hasHoldFile = (drawing.attachedPdfs || []).some(
         (f) => f?.name && f.name.toUpperCase().includes('[HOLD]')
       );
-      if (hasHoldFile) autoHeld.add(idx);
+      const remarkUpper = (drawing.remark || '').toUpperCase().trim();
+      const hasHoldRemark = remarkUpper === 'HOLD' || remarkUpper === '[HOLD]' ||
+        remarkUpper.startsWith('[HOLD]') || remarkUpper.startsWith('HOLD ') ||
+        remarkUpper.includes('[HOLD]');
+      if (hasHoldFile || hasHoldRemark) autoHeld.add(idx);
     });
     if (autoHeld.size > 0) {
       setHeldRows(prev => {

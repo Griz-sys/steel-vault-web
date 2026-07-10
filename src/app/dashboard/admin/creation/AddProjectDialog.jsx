@@ -56,7 +56,7 @@ export function AddProjectDialog({
     description: "",
     clientId: "",
     solTLId: "",
-    clientPm: "",
+    clientPmIds: [],
     status: "",
     priority: "",
     progress: "",
@@ -83,7 +83,7 @@ export function AddProjectDialog({
     description: "",
     clientId: "",
     solTLId: "",
-    clientPm: "",
+    clientPmIds: [],
     status: "",
     priority: "",
     progress: "",
@@ -112,7 +112,9 @@ export function AddProjectDialog({
         description: initialData.description ?? "",
         clientId: initialData.clientId ?? (initialData.client ? initialData.client.id : ""),
         solTLId: initialData.solTLId ?? (initialData.solTL ? initialData.solTL.id : ""),
-        clientPm: initialData.clientPm ?? (initialData.clientPM ? initialData.clientPM.id : ""),
+        clientPmIds: Array.isArray(initialData.clientPMs) && initialData.clientPMs.length
+          ? initialData.clientPMs.map((pm) => pm.id)
+          : (initialData.clientPm ? [initialData.clientPm] : (initialData.clientPM ? [initialData.clientPM.id] : [])),
         status: initialData.status ?? "",
         priority: initialData.priority ?? "",
         progress: initialData.progress ?? "",
@@ -179,11 +181,23 @@ export function AddProjectDialog({
     const { name, value } = e.target;
     setFormData((d) => {
       const next = { ...d, [name]: value };
-      // when client changes, clear any previously selected Client PM
+      // when client changes, clear any previously selected Client PMs
       if (name === "clientId") {
-        next.clientPm = "";
+        next.clientPmIds = [];
       }
       return next;
+    });
+  }
+
+  function toggleClientPm(id) {
+    setFormData((d) => {
+      const has = d.clientPmIds.includes(id);
+      return {
+        ...d,
+        clientPmIds: has
+          ? d.clientPmIds.filter((x) => x !== id)
+          : [...d.clientPmIds, id],
+      };
     });
   }
 
@@ -219,7 +233,11 @@ export function AddProjectDialog({
     // Coerce IDs
     if (payload.clientId !== undefined) payload.clientId = Number(payload.clientId);
     if (payload.solTLId !== undefined) payload.solTLId = Number(payload.solTLId);
-    if (payload.clientPm !== undefined) payload.clientPm = Number(payload.clientPm);
+    // clientPmIds is already an array of numbers (see toggleClientPm); always
+    // send it explicitly so edits can clear the assignment down to zero PMs.
+    payload.clientPmIds = Array.isArray(formData.clientPmIds)
+      ? formData.clientPmIds.map((id) => Number(id))
+      : [];
     // Dates already stored as yyyy-mm-dd strings; convert to ISO if present
     for (const dkey of ['startDate','endDate','expectedCompletion','estimationDate']) {
       if (payload[dkey]) {
@@ -331,15 +349,29 @@ export function AddProjectDialog({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-600 mb-1">Client PM</label>
-                  <div className="border rounded">
-                    <select name="clientPm" value={safe('clientPm')} onChange={handleChange} className="w-full px-3 py-2">
-                      <option value="">Select client PM</option>
-                      {filteredClientPMs.map((p) => (
-                        <option key={p.id} value={p.id}>{p.name}</option>
-                      ))}
-                    </select>
+                  <label className="block text-xs text-gray-600 mb-1">
+                    Client PM {formData.clientPmIds.length ? `(${formData.clientPmIds.length} selected)` : ""}
+                  </label>
+                  <div className="border rounded max-h-32 overflow-auto p-2 space-y-1">
+                    {!filteredClientPMs.length && (
+                      <p className="text-xs text-gray-400">
+                        {selectedClientId ? "No Client PMs found for this client" : "Select a client first"}
+                      </p>
+                    )}
+                    {filteredClientPMs.map((p) => (
+                      <label key={p.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formData.clientPmIds.includes(Number(p.id))}
+                          onChange={() => toggleClientPm(Number(p.id))}
+                        />
+                        {p.name}
+                      </label>
+                    ))}
                   </div>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Selected PMs can all see this project and will all receive submittal emails.
+                  </p>
                 </div>
               </div>
 

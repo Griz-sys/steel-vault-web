@@ -127,26 +127,32 @@ export async function uploadToS3Direct(
 
 export async function uploadToS3BackgroundJob(
   file: File,
-  opts?: { 
-    clientId?: number; 
-    projectId?: number; 
-    packageId?: number | string; 
-    packageName?: string; 
+  opts?: {
+    clientId?: number;
+    projectId?: number;
+    packageId?: number | string;
+    packageName?: string;
     subFolder?: string;
     fileType?: string;
     logType?: string;
     onJobCreated?: (jobId: number) => void;
+    // Drawings bundled into this file (used for ZIP/transmittal uploads only).
+    // The upload job stamps documentLogId onto these ProjectDrawing rows once
+    // the DocumentLog record is created, so "which zip is this file in" is an
+    // exact link set server-side instead of a separate client-side call.
+    linkEntries?: Array<{ drgNo: string; revision?: string | null }>;
   }
 ) {
-  const { 
-    clientId, 
-    projectId, 
-    packageId, 
-    packageName, 
+  const {
+    clientId,
+    projectId,
+    packageId,
+    packageName,
     subFolder,
     fileType,
     logType = "EMPLOYEE_UPLOAD",
-    onJobCreated 
+    onJobCreated,
+    linkEntries,
   } = opts || {};
   
   const debug = process.env.NEXT_PUBLIC_DEBUG_UPLOAD === '1';
@@ -171,6 +177,9 @@ export async function uploadToS3BackgroundJob(
     if (subFolder) formData.append("subFolder", subFolder);
     if (fileType) formData.append("fileType", fileType);
     formData.append("logType", logType);
+    if (Array.isArray(linkEntries) && linkEntries.length) {
+      formData.append("linkEntries", JSON.stringify(linkEntries));
+    }
 
     const response = await fetch("/api/upload", {
       method: "POST",

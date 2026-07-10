@@ -73,8 +73,8 @@ export default function Sidebar({ initialUserType = null }) {
     const t = (userType || '').toLowerCase();
     // admin sees everything
     if (t === 'admin' || t.includes('admin')) return true;
-    // sol_client_manager: Employee + Project sections
-    if (t === 'sol_client_manager') return section === 'Employee' || section === 'Project';
+    // sol_client_manager: Employee + Project + Clients sections
+    if (t === 'sol_client_manager') return section === 'Employee' || section === 'Project' || section === 'Clients';
     if (t === 'client') {
       // Clients can only see Clients section (not Project)
       return section === 'Clients';

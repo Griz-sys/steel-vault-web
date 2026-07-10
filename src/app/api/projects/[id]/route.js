@@ -18,10 +18,18 @@ export async function GET(req, context) {
       include: {
         client: { select: { id: true, name: true } },
         solTL: { select: { id: true, name: true, userType: true } },
+        clientPMs: { include: { user: { select: { id: true, name: true, email: true } } } },
       },
     });
     if (!project) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json(serializeBigInt(project));
+    const pms = (project.clientPMs || []).map((link) => link.user);
+    const out = {
+      ...project,
+      clientPMs: pms,
+      clientPm: pms.length ? pms[0].id : (project.clientPm || null),
+      clientPM: pms.length ? pms[0] : null,
+    };
+    return NextResponse.json(serializeBigInt(out));
   } catch (err) {
     console.error("❌ Projects GET by id error:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -46,6 +54,17 @@ export async function PATCH(req, context) {
     if (clean.clientId !== undefined) clean.clientId = clean.clientId === '' || clean.clientId === null ? null : Number(clean.clientId);
     if (clean.solTLId !== undefined) clean.solTLId = clean.solTLId === '' || clean.solTLId === null ? null : Number(clean.solTLId);
     if (clean.clientPm !== undefined) clean.clientPm = clean.clientPm === '' || clean.clientPm === null ? null : Number(clean.clientPm);
+
+    // Multi Client PM support: clientPmIds (array) replaces the whole assignment
+    // set for this project when provided. Not part of the Project scalar columns,
+    // so it's handled separately from `clean` via the ProjectClientPM join table.
+    const clientPmIds = Array.isArray(data.clientPmIds)
+      ? [...new Set(data.clientPmIds.map((v) => Number(v)).filter((v) => Number.isFinite(v)))]
+      : null;
+    if (clientPmIds !== null) {
+      // Keep the legacy singular column in sync with the first assigned PM
+      clean.clientPm = clientPmIds.length ? clientPmIds[0] : null;
+    }
 
     // Parse dates: convert non-empty values to Date, empty -> remove key, invalid -> 400
     for (const dkey of ['estimationDate','startDate','endDate','expectedCompletion']) {
@@ -107,6 +126,20 @@ export async function PATCH(req, context) {
     }
 
     const updated = await prisma.project.update({ where: { id }, data: clean });
+
+    // Replace the Client PM assignment set if clientPmIds was provided
+    if (clientPmIds !== null) {
+      await prisma.$transaction([
+        prisma.projectClientPM.deleteMany({ where: { projectId: id } }),
+        ...(clientPmIds.length
+          ? [prisma.projectClientPM.createMany({
+              data: clientPmIds.map((userId) => ({ projectId: id, userId })),
+              skipDuplicates: true,
+            })]
+          : []),
+      ]);
+    }
+
     return NextResponse.json(serializeBigInt(updated));
   } catch (err) {
     console.error("❌ Projects PATCH error:", err);

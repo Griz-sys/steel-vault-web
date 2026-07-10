@@ -36,12 +36,12 @@ export async function GET(req) {
 
     // Client PM sees only RFIs for their projects
     const userType = String(session.user.userType || "").toLowerCase();
-    if (userType.includes("client")) {
+    if (userType === "client") {
       // Find all projects where this user is clientPm
       const userId = session.user.id ? Number(session.user.id) : null;
       if (userId) {
         const clientProjects = await prisma.project.findMany({
-          where: { clientPm: userId },
+          where: { clientPMs: { some: { userId } } },
           select: { id: true },
         });
         const projectIds = clientProjects.map((p) => p.id);
@@ -92,33 +92,44 @@ export async function POST(req) {
       },
     });
 
-    // Notify client PM via email
+    // Notify all assigned Client PMs via email
     try {
       const project = await prisma.project.findUnique({
         where: { id: BigInt(projectId) },
-        include: { client: true },
+        include: {
+          client: true,
+          clientPMs: { include: { user: { select: { email: true, name: true } } } },
+        },
       });
 
-      if (project?.clientPm) {
-        const clientPmUser = await prisma.user.findUnique({
+      let clientPmUsers = (project?.clientPMs || [])
+        .map((link) => link.user)
+        .filter((u) => u?.email);
+
+      // Legacy fallback for projects that predate the join table (shouldn't
+      // happen post-migration, but kept for safety)
+      if (!clientPmUsers.length && project?.clientPm) {
+        const legacyUser = await prisma.user.findUnique({
           where: { id: project.clientPm },
           select: { email: true, name: true },
         });
+        if (legacyUser?.email) clientPmUsers = [legacyUser];
+      }
 
-        if (clientPmUser?.email) {
-          const origin =
-            process.env.NEXT_PUBLIC_BASE_URL ||
-            process.env.NEXT_PUBLIC_SITE_URL ||
-            "http://localhost:3000";
+      if (clientPmUsers.length) {
+        const origin =
+          process.env.NEXT_PUBLIC_BASE_URL ||
+          process.env.NEXT_PUBLIC_SITE_URL ||
+          "http://localhost:3000";
 
-          await fetch(`${origin}/api/send-email`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              to: clientPmUser.email,
-              subject: `New RFI #${rfinumber} - ${project.name}`,
-              html: `
-<p>Dear ${clientPmUser.name || "Client"},</p>
+        await fetch(`${origin}/api/send-email`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: clientPmUsers.map((u) => u.email).join("; "),
+            subject: `New RFI #${rfinumber} - ${project.name}`,
+            html: `
+<p>Dear ${clientPmUsers.map((u) => u.name).filter(Boolean).join(", ") || "Client"},</p>
 <p>A new Request for Information (RFI) has been raised for project <strong>${project.name}</strong>.</p>
 <table style="border-collapse:collapse;width:100%;font-size:14px;">
   <tr><td style="padding:6px;font-weight:bold;width:140px;">RFI Number:</td><td style="padding:6px;">${rfinumber}</td></tr>
@@ -126,11 +137,10 @@ export async function POST(req) {
   <tr><td style="padding:6px;font-weight:bold;">Remark:</td><td style="padding:6px;">${remark}</td></tr>
 </table>
 <p>Please log in to Steel Vault to respond to this RFI.</p>
-              `,
-              projectName: project.name,
-            }),
-          });
-        }
+            `,
+            projectName: project.name,
+          }),
+        });
       }
     } catch (emailErr) {
       console.warn("RFI email notification failed:", emailErr.message);

@@ -6,6 +6,7 @@ import {
   Clock, CheckCircle2, Lock, Loader2, FolderOpen,
   ClipboardList, Inbox, FileText, Paperclip, AlertTriangle,
 } from "lucide-react";
+import { isUserProjectClientPm } from "../../../../lib/clientPmUtils";
 
 const STATUS_COLORS = {
   ASKED: "bg-yellow-100 text-yellow-800 border border-yellow-300",
@@ -57,12 +58,7 @@ export default function ClientRFIPage() {
         
         // Filter projects assigned to this client PM
         if (userData && userData.id) {
-          const uid = Number(userData.id);
-          data = (Array.isArray(data) ? data : []).filter(p => {
-            // Support numeric or string stored clientPm
-            const pm = p?.clientPm ?? p?.clientPM ?? p?.clientpm ?? p?.client_pm;
-            return pm != null && Number(pm) === uid;
-          });
+          data = (Array.isArray(data) ? data : []).filter(p => isUserProjectClientPm(p, userData.id));
         }
         
         setProjects(Array.isArray(data) ? data : []);

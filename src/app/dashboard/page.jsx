@@ -10,7 +10,7 @@ export default async function DashboardPage() {
     redirect("/");
   }
   const type = String(session.user?.userType || '').toLowerCase();
-  if (type.includes('client')) {
+  if (type === 'client') {
     // Keep clients inside dashboard so they see the sidebar
     redirect('/dashboard/home/dashboard');
   }

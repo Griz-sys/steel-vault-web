@@ -200,6 +200,32 @@ export async function GET(req) {
       } : null,
     }));
 
+    // Attach the full multi-PM list (source of truth) from the join table,
+    // and make the legacy singular clientPm/clientPM fields reflect the
+    // first assigned PM so old consumers keep working.
+    if (out.length) {
+      const projectIds = out.map((p) => BigInt(p.id));
+      const links = await prisma.projectClientPM.findMany({
+        where: { projectId: { in: projectIds } },
+        include: { user: { select: { id: true, name: true, email: true } } },
+        orderBy: { id: 'asc' },
+      });
+      const byProject = new Map();
+      for (const link of links) {
+        const key = link.projectId.toString();
+        if (!byProject.has(key)) byProject.set(key, []);
+        byProject.get(key).push(link.user);
+      }
+      for (const p of out) {
+        const pms = byProject.get(String(p.id)) || [];
+        p.clientPMs = pms;
+        if (pms.length) {
+          p.clientPm = pms[0].id;
+          p.clientPM = pms[0];
+        }
+      }
+    }
+
     return NextResponse.json(serializeForJson(out));
   } catch (primaryErr) {
     console.warn('GET /api/projects raw fallback failed, retrying with Prisma include...', primaryErr?.message || primaryErr);
@@ -227,14 +253,20 @@ export async function GET(req) {
         include: {
           client: { select: { id: true, name: true } },
           solTL: { select: { id: true, name: true, userType: true, email: true } },
-          clientPM: { select: { id: true, name: true, email: true } },
+          clientPMs: { include: { user: { select: { id: true, name: true, email: true } } } },
         },
       });
-      // Explicitly include clientPm (numeric user ID) in response for client PM filtering
-      const mapped = projects.map(p => ({
-        ...p,
-        clientPm: p.clientPm || null, // ensure clientPm field is always present
-      }));
+      // Flatten the join table into a plain clientPMs array, and keep the
+      // legacy singular clientPm/clientPM fields pointing at the first PM.
+      const mapped = projects.map(p => {
+        const pms = (p.clientPMs || []).map((link) => link.user);
+        return {
+          ...p,
+          clientPMs: pms,
+          clientPm: pms.length ? pms[0].id : (p.clientPm || null),
+          clientPM: pms.length ? pms[0] : null,
+        };
+      });
       return NextResponse.json(serializeForJson(mapped));
     } catch (error) {
       console.error("❌ Error fetching projects:", error);
@@ -259,12 +291,18 @@ export async function POST(req) {
     const cols = await prisma.$queryRaw`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Project'`;
     const colSet = new Set((cols || []).map((r) => r.column_name || r.column_Name || r.COLUMN_NAME));
 
+    // Accept either the new multi-select clientPmIds array or the legacy
+    // single clientPm value; normalize to a de-duplicated array of numbers.
+    const clientPmIds = Array.isArray(body.clientPmIds)
+      ? [...new Set(body.clientPmIds.map((id) => Number(id)).filter((id) => Number.isFinite(id)))]
+      : (body.clientPm ? [Number(body.clientPm)] : []);
+
     const data = {
       name: body.name || body.projectName,
       description: body.description || null,
       clientId: Number(body.clientId),
       solTLId: body.solTLId ? Number(body.solTLId) : null,
-      clientPm: body.clientPm ? Number(body.clientPm) : null,
+      clientPm: clientPmIds.length ? clientPmIds[0] : null, // legacy column, kept in sync
       estimationDate: body.estimationDate ? new Date(body.estimationDate) : null,
       startDate: body.startDate ? new Date(body.startDate) : null,
       endDate: body.endDate ? new Date(body.endDate) : null,
@@ -300,6 +338,18 @@ export async function POST(req) {
     }
 
     const project = await prisma.project.create({ data });
+
+    // Assign the (possibly multiple) Client PMs via the join table
+    if (clientPmIds.length) {
+      try {
+        await prisma.projectClientPM.createMany({
+          data: clientPmIds.map((userId) => ({ projectId: project.id, userId })),
+          skipDuplicates: true,
+        });
+      } catch (e) {
+        console.warn('Could not assign Client PMs to new project:', e.message);
+      }
+    }
 
     // Increment denormalized client stats (best-effort; ignore errors silently)
     const ACTIVE_STATUSES = new Set(['Live', 'PLANNING', 'IN_PROGRESS']);

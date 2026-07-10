@@ -33,6 +33,7 @@ import JSZip from "jszip";
 import { saveAs } from "file-saver";
 import { uploadToGCSBackgroundJob } from "@/lib/uploadToGCS";
 import { buildZipFromStructure } from "@/lib/clientZipStructure";
+import { getClientPmNames, getClientPmEmails } from "@/lib/clientPmUtils";
 import useDrawingStore from "../../../../src/stores/useDrawingStore";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -62,11 +63,24 @@ const TransmittalForm = () => {
     generateLogName,
     clearLogName,
     setZipName,
+    resetStore,
   } = useDrawingStore();
 
   const storeZipName = zipName;
 
   const router = useRouter();
+
+  // Closing the publish result modal after a successful publish should clear
+  // the in-progress submittal state entirely and send the user back to the
+  // Publish Drawing page, so the next submittal starts from a clean slate.
+  const handleClosePublishModal = () => {
+    const wasSuccess = publishResult?.success;
+    setShowPublishModal(false);
+    if (wasSuccess) {
+      resetStore();
+      router.push("/dashboard/project/project/publish_drawings");
+    }
+  };
 
   // Modal state for viewing attachments
   const [showModal, setShowModal] = useState(false);
@@ -85,6 +99,8 @@ const TransmittalForm = () => {
   // Email fields - Auto-filled TO (TL + Client PM), optional CC
   const [autoToEmails, setAutoToEmails] = useState(""); // Auto-fetched TL and Client PM emails
   const [ccEmails, setCcEmails] = useState(""); // Additional CC recipients
+  const [clientPmOptions, setClientPmOptions] = useState([]); // All Client PMs for the current client
+  const [showCcPmDropdown, setShowCcPmDropdown] = useState(false);
   const [useCustomSubject, setUseCustomSubject] = useState(false);
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
@@ -217,10 +233,9 @@ const TransmittalForm = () => {
           match?.projectJobNo ||
           "";
         setIfEmpty(jobNoRef, clientProjNo);
-        // 2) FABRICATOR CO-ORDINATOR -> prefer Project.clientPM.name
+        // 2) FABRICATOR CO-ORDINATOR -> prefer Project.clientPMs (joined names)
         const pmName =
-          match?.clientPM?.name ||
-          match?.clientPm?.name ||
+          getClientPmNames(match) ||
           match.coordinator ||
           match.fabricatorCoordinator ||
           match.client?.coordinator ||
@@ -319,18 +334,15 @@ const TransmittalForm = () => {
         if (project.solTL?.email) {
           emails.push(project.solTL.email);
         }
-        // Add Client PM email
-        if (project.clientPM?.email) {
-          emails.push(project.clientPM.email);
-        }
+        // Add every assigned Client PM's email (project can have multiple)
+        emails.push(...getClientPmEmails(project));
 
         // Persist TL email separately for PDF header (dynamic, never hardcoded)
         setSolTlEmail(project.solTL?.email || "");
 
-        // Also populate coordinator/ATTN from clientPM name if ref is empty
+        // Also populate coordinator/ATTN from clientPM name(s) if ref is empty
         if (coordinatorRef.current && !coordinatorRef.current.value) {
-          coordinatorRef.current.value =
-            project.clientPM?.name || project.clientPm?.name || "";
+          coordinatorRef.current.value = getClientPmNames(project);
         }
 
         if (emails.length > 0) {
@@ -345,6 +357,82 @@ const TransmittalForm = () => {
       cancelled = true;
     };
   }, [selectedProjectId]);
+
+  // Fetch all Client PMs belonging to the current project's client, so the
+  // user can pick additional ones (beyond the auto-filled one) to CC.
+  useEffect(() => {
+    let cancelled = false;
+    const fetchClientPms = async () => {
+      if (!selectedClientId) {
+        setClientPmOptions([]);
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/users?userType=client&clientId=${encodeURIComponent(selectedClientId)}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const list = await res.json();
+        if (cancelled || !Array.isArray(list)) return;
+        setClientPmOptions(list.filter((u) => u?.email));
+      } catch (e) {
+        console.warn("Failed to fetch client PMs for CC dropdown", e?.message || e);
+      }
+    };
+    fetchClientPms();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClientId]);
+
+  // Toggle a Client PM's email in/out of the CC field, keeping the checkbox
+  // state derived directly from ccEmails so manual edits stay in sync.
+  const isCcPmSelected = (email) => {
+    const list = String(ccEmails || "")
+      .split(";")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    return list.includes(String(email || "").trim().toLowerCase());
+  };
+
+  // Client PMs already covered by the auto-filled TO field shouldn't clutter
+  // the CC dropdown as an option.
+  const isAlreadyInTo = (email) => {
+    const list = String(autoToEmails || "")
+      .split(";")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    return list.includes(String(email || "").trim().toLowerCase());
+  };
+
+  const toggleCcPm = (email) => {
+    if (!email) return;
+    const list = String(ccEmails || "")
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const idx = list.findIndex(
+      (e) => e.toLowerCase() === email.trim().toLowerCase()
+    );
+    if (idx >= 0) {
+      list.splice(idx, 1);
+    } else {
+      list.push(email.trim());
+    }
+    setCcEmails(list.join("; "));
+  };
+
+  // Let the user drop the TL or Client PM out of the mandatory TO field
+  // (e.g. if they don't want to notify one of them for this submittal).
+  const removeToEmail = (email) => {
+    const list = String(autoToEmails || "")
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .filter((e) => e.toLowerCase() !== String(email || "").trim().toLowerCase());
+    setAutoToEmails(list.join("; "));
+  };
 
   // Map approvedDrawings to the table format you need, with date logic
   const tableDrawings = selectedDrawings.map((d, i) => {
@@ -837,8 +925,7 @@ const TransmittalForm = () => {
       project?.ClientprojectNo ||
       project?.clientProjectNo ||
       "";
-    const fabricatorCoordinator =
-      project?.clientPM?.name || project?.clientPm?.name || "";
+    const fabricatorCoordinator = getClientPmNames(project);
     const solTeamLeader =
       project?.solTL?.name || project?.teamLeader || project?.teamLead || "";
     const solJobNo = project?.solProjectNo || project?.solJobNo || "";
@@ -1167,8 +1254,7 @@ const TransmittalForm = () => {
       project?.ClientprojectNo ||
       project?.clientProjectNo ||
       "";
-    const fabricatorCoordinator =
-      project?.clientPM?.name || project?.clientPm?.name || "";
+    const fabricatorCoordinator = getClientPmNames(project);
     const solTeamLeader =
       project?.solTL?.name || project?.teamLeader || project?.teamLead || "";
     const solJobNo = project?.solProjectNo || project?.solJobNo || "";
@@ -2590,7 +2676,11 @@ const TransmittalForm = () => {
       // Create a File object from the blob
       const zipFile = new File([zipBlob], zipFileName, { type: "application/zip" });
 
-      // Upload ZIP using background job
+      // Upload ZIP using background job. linkEntries lets the upload job
+      // stamp documentLogId onto these exact ProjectDrawing rows itself
+      // (server-side, in the same job that creates the DocumentLog record),
+      // so "which zip is this file in" is set reliably without depending on
+      // a second client-side call after the job finishes.
       const jobRes = await uploadToGCSBackgroundJob(zipFile, {
         clientId: Number(clientId),
         projectId: Number(projectIdToSend),
@@ -2598,6 +2688,7 @@ const TransmittalForm = () => {
         subFolder: 'transmittals',
         fileType: 'Transmittal ZIP',
         logType: 'TRANSMITTAL',
+        linkEntries: entriesToUpsert.map((e) => ({ drgNo: e.drgNo, revision: e.revision })),
       });
 
       if (!jobRes || !jobRes.jobId) {
@@ -2613,7 +2704,7 @@ const TransmittalForm = () => {
         const js = await s.json();
         const job = js && js.job ? js.job : js;
         if (!job) throw new Error('No job');
-        
+
         if (job.status === 'succeeded') {
           const result = job.result || {};
           zipStoragePath = result?.record?.storagePath || result?.storagePath || result?.objectPath || null;
@@ -2623,7 +2714,7 @@ const TransmittalForm = () => {
         if (job.status === 'failed') {
           throw new Error(job.error || 'ZIP upload job failed');
         }
-        
+
         setUploadProgress(Math.min(95, 50 + (job.progress || 0) / 2));
         await new Promise((r) => setTimeout(r, 1200));
       }
@@ -2958,13 +3049,39 @@ const TransmittalForm = () => {
           <label className="text-sm font-semibold">
             TO (Auto-fetched - TL & Client PM):
           </label>
-          <input
-            value={autoToEmails}
-            readOnly
-            className="w-full border p-2 rounded bg-gray-100 cursor-not-allowed"
-            placeholder="Auto-fetched from project"
-            title="Automatically populated from project's TL and Client PM email addresses"
-          />
+          <div
+            className="w-full border p-2 rounded bg-gray-100 flex flex-wrap gap-1 min-h-[42px]"
+            title="Automatically populated from project's TL and Client PM email addresses. Click x to exclude someone from this submittal's email."
+          >
+            {String(autoToEmails || "")
+              .split(";")
+              .map((e) => e.trim())
+              .filter(Boolean).length === 0 && (
+              <span className="text-sm text-gray-400">
+                Auto-fetched from project
+              </span>
+            )}
+            {String(autoToEmails || "")
+              .split(";")
+              .map((e) => e.trim())
+              .filter(Boolean)
+              .map((email) => (
+                <span
+                  key={email}
+                  className="inline-flex items-center gap-1 bg-white border rounded px-2 py-0.5 text-xs"
+                >
+                  {email}
+                  <button
+                    type="button"
+                    onClick={() => removeToEmail(email)}
+                    className="text-red-600 hover:text-red-800 font-bold leading-none"
+                    title={`Remove ${email} from TO`}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+          </div>
           <label className="text-sm mt-2 block">
             CC (Optional - Additional Recipients):
           </label>
@@ -2974,6 +3091,42 @@ const TransmittalForm = () => {
             className="w-full border p-2 rounded"
             placeholder="email1@example.com; email2@example.com"
           />
+          <div className="relative mt-1">
+            <button
+              type="button"
+              className="text-xs border rounded px-2 py-1 bg-gray-50 hover:bg-gray-100"
+              onClick={() => setShowCcPmDropdown((v) => !v)}
+              disabled={!clientPmOptions.filter((pm) => !isAlreadyInTo(pm.email)).length}
+              title="Add other Client PMs of this client to CC"
+            >
+              + Add Client PM to CC{" "}
+              {clientPmOptions.filter((pm) => !isAlreadyInTo(pm.email)).length
+                ? `(${clientPmOptions.filter((pm) => !isAlreadyInTo(pm.email)).length})`
+                : ""}
+            </button>
+            {showCcPmDropdown && clientPmOptions.length > 0 && (
+              <div className="absolute z-20 mt-1 w-full max-h-48 overflow-auto border rounded bg-white shadow-lg text-sm">
+                {clientPmOptions
+                  .filter((pm) => !isAlreadyInTo(pm.email))
+                  .map((pm) => (
+                    <label
+                      key={pm.id}
+                      className="flex items-center gap-2 px-2 py-1 hover:bg-gray-50 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isCcPmSelected(pm.email)}
+                        onChange={() => toggleCcPm(pm.email)}
+                      />
+                      <span className="truncate">
+                        {pm.name || pm.email}{" "}
+                        <span className="text-gray-500">({pm.email})</span>
+                      </span>
+                    </label>
+                  ))}
+              </div>
+            )}
+          </div>
         </div>
         <div className="md:col-span-2 grid grid-cols-1 gap-4">
           <div>
@@ -3141,7 +3294,7 @@ const TransmittalForm = () => {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
           <div className="bg-white border rounded-md w-[600px] p-4 shadow-lg relative">
             <button
-              onClick={() => setShowPublishModal(false)}
+              onClick={handleClosePublishModal}
               className="absolute top-0 right-0 bg-red-600 text-white px-2 py-1 text-xs rounded-bl-md"
             >
               ✕
@@ -3253,7 +3406,7 @@ const TransmittalForm = () => {
                 Print
               </button>
               <button
-                onClick={() => setShowPublishModal(false)}
+                onClick={handleClosePublishModal}
                 className="bg-gray-400 text-white px-4 py-1 text-sm rounded"
               >
                 Close

@@ -17,8 +17,38 @@ export async function handleParseExcel(job, prisma) {
       (cell) => typeof cell === "string" && cell.toLowerCase().includes("dr no")
     )
   );
+
+  // Pull PROJECT NAME / SOL JOB from the sheet's top info block (rows above
+  // the "Dr No" table header), so the UI can cross-check them against the
+  // currently selected project. Value is taken as the next non-empty cell
+  // after the matching label in the same row.
+  const extractLabeledValue = (rows, labelMatch) => {
+    for (const row of rows) {
+      if (!Array.isArray(row)) continue;
+      const labelIdx = row.findIndex(
+        (cell) => typeof cell === "string" && labelMatch(cell.trim().toLowerCase())
+      );
+      if (labelIdx === -1) continue;
+      for (let i = labelIdx + 1; i < row.length; i++) {
+        const val = row[i];
+        if (val !== undefined && val !== null && String(val).trim() !== "") {
+          return String(val).trim();
+        }
+      }
+    }
+    return "";
+  };
+  const headerBlock = headerIndex === -1 ? data : data.slice(0, headerIndex);
+  const excelProjectName = extractLabeledValue(headerBlock, (c) =>
+    c.includes("project name")
+  );
+  const excelSolJobNo = extractLabeledValue(
+    headerBlock,
+    (c) => c.includes("sol job")
+  );
+
   if (headerIndex === -1) {
-    return { rows: [], warning: "No header found" };
+    return { rows: [], warning: "No header found", excelProjectName, excelSolJobNo };
   }
   const header = data[headerIndex].map((cell) =>
     typeof cell === "string" ? cell.trim().toLowerCase() : ""
@@ -158,5 +188,5 @@ export async function handleParseExcel(job, prisma) {
     }
   }
 
-  return { rows: parsed };
+  return { rows: parsed, excelProjectName, excelSolJobNo };
 }

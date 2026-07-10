@@ -6,6 +6,7 @@ import { AddProjectDialog } from "./AddProjectDialog";
 import { AddClientDialog } from "./AddClientDialog";
 import { AddTeamLeadDialog } from "./AddTeamLeadDialog";
 import { AddClientPMDialog } from "./AddClientPMDialog";
+import { AddSolClientManagerDialog } from "./AddSolClientManagerDialog";
 // package UI removed: no import
 import useSWR from "swr";
 
@@ -207,12 +208,14 @@ export default function AdminConsole() {
   const [openAddClient, setOpenAddClient] = useState(false);
   const [openAddTL, setOpenAddTL] = useState(false);
   const [openAddClientPM, setOpenAddClientPM] = useState(false);
+  const [openAddSolCM, setOpenAddSolCM] = useState(false);
 
   // Edit states
   const [editClient, setEditClient] = useState(null);
   const [editProject, setEditProject] = useState(null);
   const [editTL, setEditTL] = useState(null);
   const [editClientPM, setEditClientPM] = useState(null);
+  const [editSolCM, setEditSolCM] = useState(null);
 
   // View state (for all four categories)
   const [viewItem, setViewItem] = useState<any>(null);
@@ -222,6 +225,7 @@ export default function AdminConsole() {
   const [projectSearch, setProjectSearch] = useState("");
   const [tlSearch, setTlSearch] = useState("");
   const [clientPmSearch, setClientPmSearch] = useState("");
+  const [solCMSearch, setSolCMSearch] = useState("");
 
   // SWR-backed lists from backend
   const {
@@ -252,14 +256,22 @@ export default function AdminConsole() {
   } = useSWR("/api/users?userType=client", fetcher);
   const clientPMsList = clientPMsData ?? [];
 
+  const {
+    data: solCMsData,
+    isLoading: loadingSolCMs,
+    mutate: mutateSolCMs,
+  } = useSWR("/api/users?userType=sol_client_manager", fetcher);
+  const solCMsList = solCMsData ?? [];
+
   const loadingLists = useMemo(
     () => ({
       clients: loadingClients,
       projects: loadingProjects,
       tls: loadingTls,
       clientpms: loadingClientPMs,
+      solcms: loadingSolCMs,
     }),
-    [loadingClients, loadingProjects, loadingTls, loadingClientPMs],
+    [loadingClients, loadingProjects, loadingTls, loadingClientPMs, loadingSolCMs],
   );
 
   // Mini card renderer
@@ -340,10 +352,14 @@ export default function AdminConsole() {
       setEditClientPM(findItem(clientPMsList));
       setOpenAddClientPM(true);
     }
+    if (type === "solcm") {
+      setEditSolCM(findItem(solCMsList));
+      setOpenAddSolCM(true);
+    }
   };
 
   const handleView = async (
-    type: "client" | "project" | "tl" | "clientpm",
+    type: "client" | "project" | "tl" | "clientpm" | "solcm",
     id: string | number | bigint,
   ) => {
     const findItem = (list: any[]) =>
@@ -386,10 +402,25 @@ export default function AdminConsole() {
         if (item) setViewItem({ type, item });
       }
     }
+    if (type === "solcm") {
+      try {
+        const res = await fetch(`/api/users/${id}`);
+        if (res.ok) {
+          const data = await res.json();
+          setViewItem({ type, item: data });
+        } else {
+          const item = findItem(solCMsList);
+          if (item) setViewItem({ type, item });
+        }
+      } catch (e) {
+        const item = findItem(solCMsList);
+        if (item) setViewItem({ type, item });
+      }
+    }
   };
 
   const handleDelete = async (
-    type: "client" | "project" | "tl" | "clientpm",
+    type: "client" | "project" | "tl" | "clientpm" | "solcm",
     id: string | number | bigint,
   ) => {
     console.log(`Delete called: type=${type}, id=${id}, id type=${typeof id}`);
@@ -424,6 +455,7 @@ export default function AdminConsole() {
       if (type === "project") await mutateProjects();
       if (type === "tl") await mutateTls();
       if (type === "clientpm") await mutateClientPMs();
+      if (type === "solcm") await mutateSolCMs();
     } catch (err) {
       console.error("DELETE exception:", err);
       alert(`Error: ${err.message || "Unknown error"}`);
@@ -646,6 +678,54 @@ export default function AdminConsole() {
             )}
           </div>
         </div>
+
+        {/* SOL Client Managers Card */}
+        <div className="bg-white rounded-lg shadow p-4 flex flex-col">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h2 className="font-semibold">SOL Client Managers</h2>
+              <p className="text-xs text-gray-500">
+                Add or manage SOL client managers
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setEditSolCM(null);
+                setOpenAddSolCM(true);
+              }}
+              className="flex items-center gap-2 text-sm text-teal-600"
+            >
+              <PlusCircle className="w-4 h-4" /> New
+            </button>
+          </div>
+
+          <input
+            placeholder="Search SOL client managers..."
+            value={solCMSearch}
+            onChange={(e) => setSolCMSearch(e.target.value)}
+            className="mb-3 px-3 py-2 border rounded text-sm"
+          />
+
+          <div className="overflow-auto" style={{ maxHeight: 300 }}>
+            {loadingLists.solcms ? (
+              <div className="text-sm text-gray-500">Loading...</div>
+            ) : (
+              (() => {
+                const filtered = filterList(solCMsList, solCMSearch);
+                if (filtered.length === 0)
+                  return <div className="text-sm text-gray-500">No items</div>;
+                return filtered.map((m) =>
+                  miniCard(
+                    m,
+                    (id) => handleEdit("solcm", id),
+                    (id) => handleDelete("solcm", id),
+                    (id) => handleView("solcm", id),
+                  ),
+                );
+              })()
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Dialog placeholders */}
@@ -659,6 +739,7 @@ export default function AdminConsole() {
                   {viewItem.type === "project" && "Project"}
                   {viewItem.type === "tl" && "Team Lead"}
                   {viewItem.type === "clientpm" && "Client PM"}
+                  {viewItem.type === "solcm" && "SOL Client Manager"}
                 </h3>
                 <p className="text-xs text-gray-500">Read-only details.</p>
               </div>
@@ -740,7 +821,7 @@ export default function AdminConsole() {
                 </>
               )}
 
-              {(viewItem.type === "tl" || viewItem.type === "clientpm") && (
+              {(viewItem.type === "tl" || viewItem.type === "clientpm" || viewItem.type === "solcm") && (
                 <ViewUserPassword
                   viewItem={viewItem}
                   userId={viewItem.item?.id}
@@ -932,6 +1013,59 @@ export default function AdminConsole() {
             mutateClientPMs();
           } catch (err: any) {
             alert(err?.message || "Failed to save Client PM");
+          }
+        }}
+      />
+
+      {/* Add SOL Client Manager Dialog */}
+      <AddSolClientManagerDialog
+        hideTrigger={true}
+        open={openAddSolCM}
+        onOpenChange={(v) => {
+          setOpenAddSolCM(v);
+          if (!v) setEditSolCM(null);
+        }}
+        initialData={editSolCM}
+        isEdit={!!editSolCM}
+        onAdded={async (data) => {
+          try {
+            let res: Response;
+            if (editSolCM && editSolCM.id) {
+              res = await fetch(`/api/users/${editSolCM.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...data, userType: "sol_client_manager" }),
+              });
+            } else {
+              res = await fetch("/api/users", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...data, userType: "sol_client_manager" }),
+              });
+            }
+
+            if (!res.ok) {
+              let msg = "Failed to save SOL Client Manager";
+              try {
+                const body = await res.json();
+                if (body?.error) msg = body.error;
+              } catch {}
+              alert(msg);
+              return;
+            }
+
+            let created = null;
+            try { created = await res.json(); } catch {}
+
+            setEditSolCM(null);
+            setOpenAddSolCM(false);
+            mutateSolCMs();
+
+            if (created) {
+              setViewItem({ type: "solcm", item: created });
+            }
+          } catch (err: any) {
+            alert(err?.message || "Failed to save SOL Client Manager");
           }
         }}
       />

@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import TableComponent from '../Table';
 import SearchFilter from '../SearchFilter';
 import Link from 'next/link';
+import { isUserProjectClientPm, getClientPmNames } from '../../../lib/clientPmUtils';
 
 export default function Dashboard() {
   const [projects, setProjects] = useState([]);
@@ -35,14 +36,9 @@ export default function Dashboard() {
           if (type.includes('employee')) {
             // Only show projects where solTL.id === user.id
             projects = (projects || []).filter(p => p.solTL?.id === userData.id);
-          } else if (type.includes('client')) {
-            // Client users should see projects where Project.clientPm === logged-in user's id
-            const uid = Number(userData.id);
-            projects = (projects || []).filter(p => {
-              // support numeric or string stored clientPm
-              const pm = p?.clientPm ?? p?.clientPM ?? p?.clientpm ?? p?.client_pm;
-              return pm != null && Number(pm) === uid;
-            });
+          } else if (type === 'client') {
+            // Client users should see projects where they are one of the assigned Client PMs
+            projects = (projects || []).filter(p => isUserProjectClientPm(p, userData.id));
           }
           // admin sees all
         }
@@ -103,7 +99,7 @@ export default function Dashboard() {
       p.ClientprojectNo ||
       p.client?.clientJobNo ||
       "-";
-    const clientPMName = p.clientPM?.name || "-";
+    const clientPMName = getClientPmNames(p) || "-";
     const solTLName = p.solTL?.name || p.solTLName || "-";
     const lastSubmission = lastSubmissionMap[p.id]
       ? new Date(lastSubmissionMap[p.id]).toLocaleDateString()

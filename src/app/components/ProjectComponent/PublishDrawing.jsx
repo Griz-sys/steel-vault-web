@@ -240,6 +240,11 @@ const PublishDrawing = () => {
     selectedPackageId: storePackageId,
   } = useDrawingStore();
 
+  // Project name / SOL job no read from the uploaded Excel's info block, so
+  // it can be cross-checked against the currently selected project.
+  const [excelProjectName, setExcelProjectName] = useState("");
+  const [excelSolJobNo, setExcelSolJobNo] = useState("");
+
   // Local/UI state — seed from store so selections survive back-navigation
   const [uploadedExcelFiles, setUploadedExcelFiles] = useState([]); // keep File[] for ZIP
   const [activeTab, setActiveTab] = useState("Drawings");
@@ -531,9 +536,11 @@ const PublishDrawing = () => {
           if (prevDb && /^[A-Za-z]$/.test(String(prevDb))) {
             // DB prev exists and is a letter: require immediate next
             const prevU = String(prevDb).trim().toUpperCase();
-            // Guard: if same revision, treat as "no change" and skip
+            // Same revision as what's already published: flag as a conflict
+            // instead of silently skipping, so the user notices the re-upload.
             if (revU === prevU) {
-              return; // no progression
+              conflicts.set(id, `Revision '${revU}' has already been uploaded`);
+              return;
             }
             if (revU.charCodeAt(0) !== prevU.charCodeAt(0) + 1) {
               conflicts.set(
@@ -556,9 +563,11 @@ const PublishDrawing = () => {
           if (prevDb && /^\d+$/.test(String(prevDb))) {
             const prevNum = Number(prevDb);
             const curNum = Number(revRaw);
-            // Guard: identical numeric revisions mean no change, not an error
+            // Same revision as what's already published: flag as a conflict
+            // instead of silently skipping, so the user notices the re-upload.
             if (curNum === prevNum) {
-              return; // no progression
+              conflicts.set(id, `Revision '${revRaw}' has already been uploaded`);
+              return;
             }
             if (curNum !== prevNum + 1) {
               conflicts.set(
@@ -602,17 +611,10 @@ const PublishDrawing = () => {
       // No new revision supplied – don't treat as conflict here
       if (p && !n) return true;
 
-      // Critical constraint: identical from/to means "no change", never an error
+      // Identical from/to means this exact revision was already published;
+      // flag it as a conflict so the re-upload doesn't pass silently.
       if (p && n && p === n) {
-        if (process.env.NODE_ENV !== "production") {
-          // In development, surface this loudly so upstream data can be fixed
-          // eslint-disable-next-line no-console
-          console.warn(
-            "Revision progression received identical from/to; treating as no-change:",
-            { prev: p, next: n }
-          );
-        }
-        return true;
+        return false;
       }
 
       // Normal progression rules
@@ -635,9 +637,13 @@ const PublishDrawing = () => {
         prevRevMap?.[`${normDr}::${normCat}`] ?? prevRevMap?.[normDr] ?? "";
       const next = row?.rev ?? "";
       if (!conflicts.has(row.id) && !isValidStep(prev, next)) {
+        const isSameRevision =
+          prev && next && String(prev).trim() === String(next).trim();
         conflicts.set(
           row.id,
-          `Invalid progression from '${prev || "-"}' to '${next || "-"}'`
+          isSameRevision
+            ? `Revision '${next}' has already been uploaded`
+            : `Invalid progression from '${prev || "-"}' to '${next || "-"}'`
         );
       }
     });
@@ -1173,6 +1179,12 @@ const PublishDrawing = () => {
                 const rows = job.result?.rows || [];
                 console.log(`[Excel Upload] Successfully parsed ${rows.length} rows from ${file.name}`);
                 setExcelFileData((prev) => [...prev, ...rows]);
+                if (job.result?.excelProjectName) {
+                  setExcelProjectName(job.result.excelProjectName);
+                }
+                if (job.result?.excelSolJobNo) {
+                  setExcelSolJobNo(job.result.excelSolJobNo);
+                }
                 processedCount++;
                 
                 // Update status
@@ -2199,6 +2211,42 @@ const PublishDrawing = () => {
           className="border rounded-md px-2 py-1 bg-gray-100 text-sm w-60"
         />
       </div>
+
+      {/* Excel project-name / SOL job cross-check, shown once an Excel is uploaded */}
+      <div className="flex flex-wrap items-end gap-4 mb-2">
+        <div className="flex flex-col">
+          <label className="font-semibold text-sm mb-1">Excel Project Name</label>
+          <input
+            type="text"
+            value={excelProjectName}
+            readOnly
+            placeholder="Upload Excel to see"
+            className="border rounded-md px-2 py-1 bg-gray-100 text-sm w-60"
+          />
+        </div>
+
+        <div className="flex flex-col">
+          <label className="font-semibold text-sm mb-1">Excel SOL Job No</label>
+          <input
+            type="text"
+            value={excelSolJobNo}
+            readOnly
+            placeholder="Upload Excel to see"
+            className="border rounded-md px-2 py-1 bg-gray-100 text-sm w-40"
+          />
+        </div>
+      </div>
+
+      {excelProjectName &&
+        projectName &&
+        excelProjectName.trim().toLowerCase() !==
+          projectName.trim().toLowerCase() && (
+          <div className="mb-3 px-3 py-2 rounded bg-red-100 border border-red-400 text-red-700 text-sm font-medium">
+            ⚠ Excel project name ("{excelProjectName}") does not match the
+            selected project ("{projectName}"). Please double check you're
+            uploading the right file.
+          </div>
+        )}
 
       {/* Tabs */}
       <div className="flex space-x-2 border rounded-sm rounded-b-none bg-gray-100">

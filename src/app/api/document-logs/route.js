@@ -28,7 +28,7 @@ export async function GET(req) {
 
     const userType = String(user.userType || '').toLowerCase();
     const isAdmin = userType === 'admin';
-    const isClient = userType.includes('client');
+    const isClient = userType === 'client';
 
     let where = {};
     if (scope === 'tl') {

@@ -33,6 +33,16 @@ export async function POST(req) {
       const logType = formData.get("logType") || "EMPLOYEE_UPLOAD";
       const subFolder = formData.get("subFolder");
       const fileType = formData.get("fileType");
+      const linkEntriesRaw = formData.get("linkEntries");
+      let linkEntries = null;
+      if (linkEntriesRaw) {
+        try {
+          const parsed = JSON.parse(linkEntriesRaw);
+          if (Array.isArray(parsed)) linkEntries = parsed;
+        } catch {
+          // ignore malformed linkEntries; the zip<->file link is best-effort
+        }
+      }
 
       if (!file || typeof file === "string") {
         return NextResponse.json({ error: "No file provided" }, { status: 400 });
@@ -95,6 +105,7 @@ export async function POST(req) {
             subFolder,
             fileType,
             fileSize,
+            linkEntries,
             // DO NOT include fileBase64 - file is already in cloud storage
           },
         },
