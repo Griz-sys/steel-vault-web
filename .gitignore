@@ -105,3 +105,6 @@ prisma/dev.db
 *.sqlite
 *.sqlite3
 *.db
+
+# markdown docs (may contain sensitive setup/credentials info)
+*.md
