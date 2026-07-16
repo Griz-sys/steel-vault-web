@@ -5,6 +5,10 @@ import { getBucketName } from '@/lib/cloudStorage';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+// Intentionally not session-gated: this endpoint is linked directly from
+// email notifications (see /api/send-email) that recipients open outside
+// an authenticated browser session. Protected instead by path entropy
+// (client/project/timestamp/filename) rather than login.
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);

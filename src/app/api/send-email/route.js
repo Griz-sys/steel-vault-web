@@ -4,8 +4,12 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { guardRequest } from '@/lib/apiGuard';
 
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     // Dynamically import ZeptoMail SDK inside the handler so it only
     // loads in the Node.js runtime and is not evaluated during build.

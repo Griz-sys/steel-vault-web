@@ -1,7 +1,11 @@
 import { prisma } from '@/lib/prisma.js';
 import { NextResponse } from 'next/server';
+import { guardRequest } from '@/lib/apiGuard';
 
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     if (!body || !body.type) return NextResponse.json({ error: 'type required' }, { status: 400 });

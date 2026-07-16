@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
+import { guardRequest } from "@/lib/apiGuard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -102,6 +103,9 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     const clientId = Number(body?.clientId);

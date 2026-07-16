@@ -4,10 +4,15 @@ import { cloudStorage } from "@/lib/cloudStorageService";
 import { getBucketName } from "@/lib/cloudStorage";
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
+import { guardRequest } from "@/lib/apiGuard";
+import { validateUpload, sanitizeFilename } from "@/lib/uploadValidation";
 
 
 
 export async function POST(req) {
+  const { blocked, user } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const contentType = req.headers.get("content-type") || "";
 
@@ -17,12 +22,13 @@ export async function POST(req) {
       const file = formData.get("file");
       const projectId = formData.get("projectId") || "unknown";
 
-      if (!file || typeof file === "string") {
-        return NextResponse.json({ error: "No file provided" }, { status: 400 });
+      const uploadError = validateUpload(file);
+      if (uploadError) {
+        return NextResponse.json({ error: uploadError }, { status: 400 });
       }
 
-      // Detect company based on the logged-in user
-      const userEmail = req.headers.get("x-user-email"); // Assume email is passed in headers
+      // Derive the acting user from the verified session, not a client-supplied header.
+      const userEmail = user.email;
       if (!userEmail) {
         return NextResponse.json({ error: "User email not provided" }, { status: 400 });
       }
@@ -70,7 +76,7 @@ export async function POST(req) {
       }
 
       const originalName = file.name || `upload-${Date.now()}`;
-      const destName = `${Date.now()}_${originalName}`;
+      const destName = `${Date.now()}_${sanitizeFilename(originalName)}`;
       // Add design-drawings subfolder for design drawing uploads
       const destinationPath = `${clientFolder}/${projectFolder}/design-drawings/${destName}`;
 
@@ -127,7 +133,11 @@ export async function POST(req) {
           const drawingBase = (String(drawingBaseRaw).split('-')[0] || drawingBaseRaw).trim();
           await fetch(`${origin}/api/project-drawings`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'origin': origin,
+              'cookie': req.headers.get('cookie') || '',
+            },
             body: JSON.stringify({
               clientId: client.id,
               projectId: Number(projectId),

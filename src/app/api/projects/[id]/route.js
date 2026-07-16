@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
+import { guardRequest } from "@/lib/apiGuard";
 
 export const runtime = 'nodejs';
 
@@ -37,6 +38,9 @@ export async function GET(req, context) {
 }
 
 export async function PATCH(req, context) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const params = await context.params;
     const id = BigInt(params.id);
@@ -148,6 +152,9 @@ export async function PATCH(req, context) {
 }
 
 export async function DELETE(req, context) {
+  const { blocked } = await guardRequest(req, { roles: ["admin"] });
+  if (blocked) return blocked;
+
   try {
     const params = await context.params;
     console.log('DELETE project params:', params);

@@ -1,15 +1,22 @@
 // app/api/roles/route.js
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
+import { guardRequest } from "@/lib/apiGuard";
 
 // ✅ GET all roles
-export async function GET() {
+export async function GET(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   const roles = await prisma.role.findMany();
   return NextResponse.json(roles);
 }
 
 // ✅ POST create role
 export async function POST(req) {
+  const { blocked } = await guardRequest(req, { roles: ["admin"] });
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     const role = await prisma.role.create({

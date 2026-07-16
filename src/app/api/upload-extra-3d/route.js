@@ -4,10 +4,15 @@ import { cloudStorage } from "@/lib/cloudStorageService";
 import { getBucketName } from "@/lib/cloudStorage";
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
+import { guardRequest } from "@/lib/apiGuard";
+import { validateUpload } from "@/lib/uploadValidation";
 
 
 
 export async function POST(req) {
+  const { blocked, user } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const contentType = req.headers.get("content-type") || "";
 
@@ -18,12 +23,13 @@ export async function POST(req) {
       const projectId = formData.get("projectId") || "unknown";
       const fileType = formData.get("fileType") || "Extra"; // "Extra" or "3D Model"
 
-      if (!file || typeof file === "string") {
-        return NextResponse.json({ error: "No file provided" }, { status: 400 });
+      const uploadError = validateUpload(file);
+      if (uploadError) {
+        return NextResponse.json({ error: uploadError }, { status: 400 });
       }
 
-      // Get user email from headers
-      const userEmail = req.headers.get("x-user-email");
+      // Derive the acting user from the verified session, not a client-supplied header.
+      const userEmail = user.email;
       if (!userEmail) {
         return NextResponse.json({ error: "User email not provided" }, { status: 400 });
       }

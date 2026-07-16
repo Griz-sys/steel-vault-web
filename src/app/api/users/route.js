@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
 import bcrypt from "bcryptjs";
+import { guardRequest } from "@/lib/apiGuard";
 
 export const runtime = 'nodejs';
 
 // GET /api/users — supports filters and returns key TL fields
 export async function GET(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { searchParams } = new URL(req.url);
     const userType = searchParams.get("userType");
@@ -46,6 +50,10 @@ export async function GET(req) {
 
 // POST /api/users — create TL/Client PM with safe fields
 export async function POST(req) {
+  // Creating users (including admin-type accounts) is an admin-only action.
+  const { blocked } = await guardRequest(req, { roles: ["admin"] });
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     const { userType, password, relievedDate, clientId } = body;
@@ -62,14 +70,13 @@ export async function POST(req) {
       if (body[key] !== undefined) cleanData[key] = body[key];
     }
 
-    // Store password as plaintext (no hashing)
-    const plainPassword = password || "";
+    const hashedPassword = password ? await bcrypt.hash(password, 10) : "";
 
     const user = await prisma.user.create({
       data: {
         ...cleanData,
         userType,
-        password: plainPassword,
+        password: hashedPassword,
         relievedDate: relievedDate ? new Date(relievedDate) : null,
         clientId: clientId ? Number(clientId) : null,
       },
@@ -83,7 +90,6 @@ export async function POST(req) {
       userType: user.userType,
       clientId: user.clientId,
       createdAt: user.createdAt,
-      password: user.password,
     });
   } catch (err) {
     console.error("❌ Users POST error:", err);

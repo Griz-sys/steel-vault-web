@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma.js";
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { guardRequest } from "@/lib/apiGuard";
 
 export const runtime = 'nodejs';
 
@@ -277,6 +278,9 @@ export async function GET(req) {
 
 // POST new project
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     // Required: name, clientId, and solProjectNo (unique)

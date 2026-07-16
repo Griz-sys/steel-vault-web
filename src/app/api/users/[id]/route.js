@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
 import bcrypt from "bcryptjs";
+import { guardRequest } from "@/lib/apiGuard";
 
 export const runtime = 'nodejs';
 
 export async function PATCH(req, context) {
+  // Editing a user (including role/password changes) is an admin-only action.
+  const { blocked } = await guardRequest(req, { roles: ["admin"] });
+  if (blocked) return blocked;
+
   try {
     const params = await context.params;
     const id = Number(params.id);
@@ -17,9 +22,9 @@ export async function PATCH(req, context) {
     for (const k of allowed) {
       if (data[k] !== undefined) clean[k] = data[k];
     }
-    // Handle password separately (store as plaintext)
+    // Password is hashed before storage; never persisted or returned as plaintext.
     if (data.password) {
-      clean.password = data.password;
+      clean.password = await bcrypt.hash(data.password, 10);
     }
     // Parse clientId as number if provided
     if (clean.clientId !== undefined && clean.clientId !== null) {
@@ -31,13 +36,8 @@ export async function PATCH(req, context) {
     }
 
     const updated = await prisma.user.update({ where: { id }, data: clean });
-    // If a plaintext password was provided in the request, echo it back
-    // so admin UI can display it immediately after change.
-    if (data.password) {
-      return NextResponse.json({ ...updated, password: data.password });
-    }
-
-    return NextResponse.json(updated);
+    const { password, ...safeUpdated } = updated;
+    return NextResponse.json(safeUpdated);
   } catch (err) {
     console.error("❌ Users PATCH error:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -45,6 +45,9 @@ export async function PATCH(req, context) {
 }
 
 export async function GET(req, context) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const params = await context.params;
     const id = Number(params.id);
@@ -64,7 +67,6 @@ export async function GET(req, context) {
         relievedDate: true,
         userType: true,
         teaminfo: true,
-        password: true,
       },
     });
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -76,16 +78,19 @@ export async function GET(req, context) {
 }
 
 export async function DELETE(req, context) {
+  const { blocked } = await guardRequest(req, { roles: ["admin"] });
+  if (blocked) return blocked;
+
   try {
     const params = await context.params;
     const id = Number(params.id);
-    
+
     // Check if user exists
     const exists = await prisma.user.findUnique({ where: { id } });
     if (!exists) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
-    
+
     const deleted = await prisma.user.delete({ where: { id } });
     return NextResponse.json(deleted);
   } catch (err) {

@@ -1,7 +1,11 @@
 import { prisma } from '@/lib/prisma.js';
 import { NextResponse } from 'next/server';
+import { guardRequest } from '@/lib/apiGuard';
 
 export async function GET(req, { params }) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { id: idRaw } = await params;
     const id = Number(idRaw);
@@ -16,6 +20,9 @@ export async function GET(req, { params }) {
 
 export async function POST(req, { params }) {
   // POST used for retry by setting status back to queued
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { id: idRaw } = await params;
     const id = Number(idRaw);
@@ -30,6 +37,9 @@ export async function POST(req, { params }) {
 }
 
 export async function DELETE(req, { params }) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { id: idRaw } = await params;
     const id = Number(idRaw);

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
 import { cloudStorage } from "@/lib/cloudStorageService.js";
 import { Readable } from "stream";
+import { guardRequest } from "@/lib/apiGuard";
+import { validateUpload, sanitizeFilename } from "@/lib/uploadValidation";
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,9 +21,12 @@ const slugify = (s) =>
     .slice(0, 80);
 // --- LOGGING ENDPOINT FOR DIRECT GCS UPLOADS (JSON ONLY) OR JOB ENQUEUEING ---
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const contentType = req.headers.get("content-type") || "";
-    
+
     // Handle multipart/form-data for background job enqueueing
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
@@ -44,8 +49,9 @@ export async function POST(req) {
         }
       }
 
-      if (!file || typeof file === "string") {
-        return NextResponse.json({ error: "No file provided" }, { status: 400 });
+      const uploadError = validateUpload(file);
+      if (uploadError) {
+        return NextResponse.json({ error: uploadError }, { status: 400 });
       }
 
       // For large files (ZIP, etc), upload directly to cloud storage instead of base64
@@ -71,7 +77,7 @@ export async function POST(req) {
         .slice(0, 80);
       const clientFolder = `clients/${cleanClientId}-${clientNameSafe}`;
       const projectFolder = `project-${cleanProjectId}`;
-      const storagePath = `${clientFolder}/${projectFolder}/uploads/${Date.now()}-${file.name}`;
+      const storagePath = `${clientFolder}/${projectFolder}/uploads/${Date.now()}-${sanitizeFilename(file.name)}`;
 
       // Upload file directly to cloud storage
       try {
@@ -215,7 +221,11 @@ export async function POST(req) {
       const origin = req.headers.get('origin') || process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
       const resp = await fetch(`${origin}/api/project-drawings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'origin': origin,
+          'cookie': req.headers.get('cookie') || '',
+        },
         body: JSON.stringify({
           clientId: cleanClientId,
           projectId: cleanProjectId,

@@ -2,6 +2,7 @@
 import CredentialsProvider from "next-auth/providers/credentials";
 import { prisma } from "@/lib/prisma.js";
 import bcrypt from "bcryptjs";
+import { assertNotThrottled, recordFailure, recordSuccess } from "@/lib/loginThrottle";
 
 const ensureNextAuthUrl = () => {
   if (process.env.NEXTAUTH_URL) return process.env.NEXTAUTH_URL;
@@ -31,19 +32,19 @@ export const authOptions = {
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        console.info('[auth] Credentials authorize called', {
-          email: credentials?.email || null,
-          hasPassword: Boolean(credentials?.password),
-        });
         if (!credentials?.email || !credentials?.password) {
           throw new Error("Missing email or password");
         }
 
-        // Dev-only hardcoded admin bypass for quick access
-        // Enabled by default in development; can be explicitly enabled elsewhere with ALLOW_ADMIN_SOL_BYPASS=true
-        if ((process.env.NODE_ENV !== 'production' || process.env.ALLOW_ADMIN_SOL_BYPASS === 'true') &&
-            credentials.email.toLowerCase() === 'admin@sol') {
-          console.info('[auth] Dev bypass: logging in as admin@sol');
+        // Locks out an email after repeated failed attempts, regardless of
+        // which credential path below would have been checked.
+        assertNotThrottled(credentials.email);
+
+        // Dev-only hardcoded admin bypass for quick local access. Requires
+        // NODE_ENV !== 'production' (never true in the deployed container)
+        // so this can never activate in production regardless of other env vars.
+        if (process.env.NODE_ENV !== 'production' && credentials.email.toLowerCase() === 'admin@sol') {
+          recordSuccess(credentials.email);
           return {
             id: 'admin-sol',
             email: 'admin@sol',
@@ -53,14 +54,16 @@ export const authOptions = {
           };
         }
 
-        // Built-in admin bypass (no DB required)
-        // Override via env: BUILTIN_ADMIN_EMAIL, BUILTIN_ADMIN_PASSWORD, BUILTIN_ADMIN_NAME
-        const builtinEmail = (process.env.BUILTIN_ADMIN_EMAIL || 'admin@sol').toLowerCase();
-        const builtinPassword = process.env.BUILTIN_ADMIN_PASSWORD || 'admin';
+        // Built-in admin bypass (no DB required). Only active when BOTH
+        // BUILTIN_ADMIN_EMAIL and BUILTIN_ADMIN_PASSWORD are explicitly set —
+        // there is no default password, so this is a no-op unless configured.
+        const builtinEmail = process.env.BUILTIN_ADMIN_EMAIL?.toLowerCase();
+        const builtinPassword = process.env.BUILTIN_ADMIN_PASSWORD;
         const builtinName = process.env.BUILTIN_ADMIN_NAME || 'Admin';
 
-        if (credentials.email.toLowerCase() === builtinEmail && credentials.password === builtinPassword) {
-          console.info('[auth] Built-in admin login used');
+        if (builtinEmail && builtinPassword &&
+            credentials.email.toLowerCase() === builtinEmail && credentials.password === builtinPassword) {
+          recordSuccess(credentials.email);
           return {
             id: 'admin-local',
             email: builtinEmail,
@@ -75,7 +78,7 @@ export const authOptions = {
         });
 
         if (!user) {
-          console.warn('[auth] No user found for email', credentials.email);
+          recordFailure(credentials.email);
           throw new Error("No user found with this email");
         }
 
@@ -96,26 +99,21 @@ export const authOptions = {
         }
 
         if (!isValid) {
-          console.warn('[auth] Invalid password for email', credentials.email);
+          recordFailure(credentials.email);
           throw new Error("Invalid password");
         }
+
+        recordSuccess(credentials.email);
 
         // Auto-upgrade legacy plain-text password to bcrypt on successful login (best-effort)
         if (!looksHashed) {
           try {
             const hashed = await bcrypt.hash(credentials.password, 10);
             await prisma.user.update({ where: { id: user.id }, data: { password: hashed } });
-            console.info('[auth] Upgraded legacy plain-text password to bcrypt for user', user.id);
           } catch (e) {
             console.warn('[auth] Failed to upgrade password hash for user', user.id, e?.message || e);
           }
         }
-
-        console.info('[auth] Credentials authorize succeeded', {
-          email: credentials.email,
-          userId: user.id,
-          userType: user.userType,
-        });
 
         // include userType and name so callbacks can place them in the session
         return {

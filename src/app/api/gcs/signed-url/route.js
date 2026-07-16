@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import { cloudStorage } from '@/lib/cloudStorageService';
 import { getBucketName } from '@/lib/cloudStorage';
+import { guardRequest } from '@/lib/apiGuard';
 
 const BUCKET_NAME = getBucketName();
 
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     if (!BUCKET_NAME) return NextResponse.json({ error: 'Cloud storage bucket not configured' }, { status: 500 });
 

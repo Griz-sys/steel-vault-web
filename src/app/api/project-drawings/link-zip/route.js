@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
+import { guardRequest } from "@/lib/apiGuard";
 
 export const runtime = "nodejs";
 
@@ -7,6 +8,9 @@ export const runtime = "nodejs";
 // just-uploaded transmittal ZIP, so the file <-> zip link is exact instead of
 // an approximation. Called right after a transmittal ZIP finishes uploading.
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     const { projectId, packageId, documentLogId, entries } = body;

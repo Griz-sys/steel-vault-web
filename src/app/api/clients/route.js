@@ -3,11 +3,15 @@ import { prisma } from "@/lib/prisma.js";
 import { getS3Client } from "@/lib/cloudStorage";
 import { getBucketName } from "@/lib/cloudStorage";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { guardRequest } from "@/lib/apiGuard";
 
 export const runtime = 'nodejs';
 const S3_BUCKET = getBucketName();
 
 export async function GET(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     // Introspect columns to handle varying schema
     const cols = await prisma.$queryRaw`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Client'`;
@@ -114,6 +118,9 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
+  const { blocked } = await guardRequest(req, { roles: ["admin"] });
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
 

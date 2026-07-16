@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma.js";
+import { guardRequest } from "@/lib/apiGuard";
 
 export const runtime = "nodejs";
 
 export async function GET(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { searchParams } = new URL(req.url);
     const clientIdParam = searchParams.get("clientId");

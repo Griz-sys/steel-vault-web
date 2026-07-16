@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import { SendMailClient } from 'zeptomail';
+import { guardRequest } from '@/lib/apiGuard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body = await req.json().catch(() => ({}));
     const { to, clientName, projectName, submittalName, subject } = body || {};

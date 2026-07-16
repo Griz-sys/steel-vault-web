@@ -92,7 +92,11 @@ export async function PATCH(req, { params }) {
 
         await fetch(`${origin}/api/send-email`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "origin": origin,
+            "cookie": req.headers.get("cookie") || "",
+          },
           body: JSON.stringify({
             to: project.solTL.email,
             subject: `RFI #${existing.rfinumber} Responded - ${project.name}`,

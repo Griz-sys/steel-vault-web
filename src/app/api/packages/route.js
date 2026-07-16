@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma.js';
+import { guardRequest } from '@/lib/apiGuard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -71,6 +72,9 @@ export async function GET(req) {
 
 // Create a new package for a project
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     const rawProjectId = body?.projectid ?? body?.projectId;
@@ -102,6 +106,9 @@ export async function POST(req) {
 
 // Delete a package by id (query param `id` or `packageId`).
 export async function DELETE(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { searchParams } = new URL(req.url);
     const idParam = searchParams.get('id') || searchParams.get('packageId');

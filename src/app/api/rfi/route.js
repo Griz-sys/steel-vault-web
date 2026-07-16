@@ -124,7 +124,11 @@ export async function POST(req) {
 
         await fetch(`${origin}/api/send-email`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "origin": origin,
+            "cookie": req.headers.get("cookie") || "",
+          },
           body: JSON.stringify({
             to: clientPmUsers.map((u) => u.email).join("; "),
             subject: `New RFI #${rfinumber} - ${project.name}`,

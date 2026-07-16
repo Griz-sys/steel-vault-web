@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma.js';
+import { guardRequest } from '@/lib/apiGuard';
 
 function serializeForJson(value) {
   if (value instanceof Date) return value.toISOString();
@@ -14,6 +15,9 @@ function serializeForJson(value) {
 }
 
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { clientId, projectId, originalName, storagePath, size } = await req.json();
 

@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma.js';
+import { guardRequest } from '@/lib/apiGuard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // Mirror of /api/packages POST to support existing UI calls
 export async function POST(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const body = await req.json();
     const rawProjectId = body?.projectid ?? body?.projectId;

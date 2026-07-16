@@ -1,8 +1,12 @@
 import { prisma } from '@/lib/prisma.js';
 import { NextResponse } from 'next/server';
+import { guardRequest } from '@/lib/apiGuard';
 
 // Get all jobs with optional filtering
 export async function GET(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { searchParams } = new URL(req.url);
     const status = searchParams.get('status');

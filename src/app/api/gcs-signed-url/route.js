@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { cloudStorage } from "@/lib/cloudStorageService";
 import { getBucketName } from "@/lib/cloudStorage";
+import { guardRequest } from "@/lib/apiGuard";
 
 const BUCKET_NAME = getBucketName();
 
 export async function GET(req) {
+  const { blocked } = await guardRequest(req);
+  if (blocked) return blocked;
+
   try {
     const { searchParams } = new URL(req.url);
     const path = searchParams.get("path");
