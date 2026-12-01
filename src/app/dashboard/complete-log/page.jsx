@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "@/lib/navigation";
 import { Loader2 } from "lucide-react";
 import { getClientPmNames } from "@/lib/clientPmUtils";
 

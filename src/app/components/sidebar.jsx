@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import Link from "next/link";
+import { Link } from "@/lib/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useSession } from 'next-auth/react';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 
 const SidebarItem = ({ label, href }) => (
   <Link
@@ -42,16 +42,16 @@ const CollapsibleGroup = ({ label, children, defaultOpen = false }) => {
 };
 
 export default function Sidebar({ initialUserType = null }) {
-  const { data: session } = useSession();
+  const { user } = useCurrentUser();
   const [userType, setUserType] = useState(initialUserType ? String(initialUserType).toLowerCase().trim() : null);
 
-  // If session has a userType, normalize and use it. React to session changes.
+  // If the current user has a userType, normalize and use it. React to user changes.
   useEffect(() => {
-    const raw = session?.user?.userType;
+    const raw = user?.userType;
     if (raw) {
       setUserType(String(raw).toLowerCase().trim());
     }
-  }, [session]);
+  }, [user]);
 
   // If we still don't have a userType, try fetching current user info
   useEffect(() => {

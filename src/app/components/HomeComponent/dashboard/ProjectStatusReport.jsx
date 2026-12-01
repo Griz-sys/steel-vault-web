@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import { Link } from '@/lib/navigation';
 import React, { useEffect, useState } from 'react';
 
 async function fetchJSON(path) {

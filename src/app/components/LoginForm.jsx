@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import Image from "next/image";
-import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
+import { mutate } from "swr";
+import { useRouter } from "@/lib/navigation";
 
 export default function LoginPage() {
     const [email, setEmail] = useState("");
@@ -18,17 +17,26 @@ export default function LoginPage() {
         setLoading(true);
         setErrorMsg(""); // clear old errors
 
-        const res = await signIn("credentials", {
-            redirect: false,
-            email,
-            password,
-        });
+        // The HRMS sets an httpOnly session cookie and answers with the current user.
+        let res, data = {};
+        try {
+            res = await fetch("/api/auth/login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({ email, password }),
+            });
+            data = await res.json().catch(() => ({}));
+        } catch {
+            data = { error: "Could not reach the server. Please try again." };
+        }
 
         setLoading(false);
 
-        if (res?.error) {
-            setErrorMsg(res.error); // show error below inputs
+        if (!res?.ok) {
+            setErrorMsg(data.error || "Login failed"); // show error below inputs
         } else {
+            await mutate("/api/users/me", data, { revalidate: false }); // the response is /api/users/me
             router.push("/dashboard"); // success redirect
         }
     };
@@ -53,13 +61,13 @@ export default function LoginPage() {
                     {/* Left: Welcome panel (now with subtle teal/cyan gradient, blue still dominant) */}
                     <div className="relative hidden md:flex items-center justify-center p-8 text-white bg-gradient-to-br from-[#186c94] via-[#137b8f] to-[#0fa9b8] text-center">
                         <div className="relative z-10 max-w-sm flex flex-col items-center">
-                            <Image
+                            <img
                                 src="/Pi7_SO_logo.png"
                                 alt="Structures Online logo"
                                 width={760}
                                 height={146}
                                 className="mb-4 h-auto w-auto object-contain"
-                                priority
+                                fetchpriority="high"
                             />
                             <h1 className="text-3xl font-bold mb-3"></h1>
                             <p className="text-white/90"></p>

@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import TableComponent from '../Table';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import SearchFilter from '../SearchFilter';
 
 const searchFields = [

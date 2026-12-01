@@ -1,5 +1,5 @@
 'use client';
-import { useParams } from 'next/navigation';
+import { useParams } from '@/lib/navigation';
 import ProjectIFCProgressChart from '../../../../../components/HomeComponent/dashboard/ProjectIFCProgressChart';
 
 export default function ProjectIfcChartPage() {

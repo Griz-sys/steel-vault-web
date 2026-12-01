@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useSession } from "next-auth/react";
 import {
   Clock, CheckCircle2, Lock, Loader2, FolderOpen,
   ClipboardList, Inbox, FileText, Paperclip, AlertTriangle,
@@ -21,7 +20,6 @@ function StatusIcon({ status, className = "w-3.5 h-3.5" }) {
 }
 
 export default function EmployeeRFIPage() {
-  const { data: session } = useSession();
 
   const [view, setView] = useState("projects");
   const [projects, setProjects] = useState([]);

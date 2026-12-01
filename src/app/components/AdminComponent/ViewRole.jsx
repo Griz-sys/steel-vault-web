@@ -1,4 +1,4 @@
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import useRoleStore from '../../../stores/roleStore';
 import { useEffect, useState } from 'react';
 import TableComponent from '../Table';

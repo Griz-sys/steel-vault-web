@@ -1,5 +1,5 @@
 'use client';
-import { useParams } from 'next/navigation';
+import { useParams } from '@/lib/navigation';
 
 export default function LatestSubmissionPage() {
   const { slug } = useParams();

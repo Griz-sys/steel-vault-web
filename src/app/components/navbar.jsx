@@ -1,11 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import clsx from 'clsx';
 import React, { useState } from 'react';
-import { useSession } from 'next-auth/react';
-import { signOut } from "next-auth/react";
-import { useRouter } from 'next/navigation';
+import { Link, useRouter } from '@/lib/navigation';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 import useClientStore from "@/stores/clientStore";
 import useUserStore from "@/stores/userStore";
 import useDrawingStore from "@/stores/useDrawingStore";
@@ -15,7 +13,7 @@ import useLoadingStore from "@/stores/loadingStore";
 const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const router = useRouter();
-  const { data: session } = useSession();
+  const { user } = useCurrentUser();
 
   return (
     <nav
@@ -57,7 +55,7 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
             <>
               <li>
                 <span className="block px-4 py-2 text-white font-bold tracking-wide">
-                  {`Welcome to Steel Vault${session?.user?.name ? `, ${session.user.name}` : ''}`}
+                  {`Welcome to Steel Vault${user?.name ? `, ${user.name}` : ''}`}
                 </span>
               </li>
               <li>
@@ -131,18 +129,7 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
                       // 2. Clear all browser data (cookies, storage, caches)
                       await clearAllData();
 
-                      // 3. Call NextAuth signout endpoint
-                      try {
-                        await fetch('/api/auth/signout', { 
-                          method: 'POST',
-                          credentials: 'include',
-                          headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' }
-                        });
-                      } catch (e) {
-                        console.warn('logout: /api/auth/signout failed', e?.message || e);
-                      }
-
-                      // 4. Call custom logout endpoint to expire cookies
+                      // 3. Call the logout endpoint to expire the httpOnly session cookie
                       try {
                         await fetch('/api/auth/logout', { 
                           method: 'POST',
@@ -153,13 +140,10 @@ const Navbar = ({ isLoggedIn = false, adminOnly = false }) => {
                         console.warn('logout: /api/auth/logout failed', e?.message || e);
                       }
 
-                      // 5. Call next-auth signOut helper (no redirect)
-                      try { await signOut({ redirect: false }); } catch (e) {}
-
-                      // 6. Clear data one more time after API calls
+                      // 4. Clear data one more time after API calls
                       await clearAllData();
 
-                      // 7. Force a hard reload with cache bypass (Ctrl+F5 equivalent)
+                      // 5. Force a hard reload with cache bypass (Ctrl+F5 equivalent)
                       // This ensures the browser doesn't serve cached pages
                       window.location.replace('/?_=' + Date.now());
                     } catch (err) {

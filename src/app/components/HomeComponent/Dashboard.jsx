@@ -4,7 +4,7 @@
 import { useState, useEffect } from "react";
 import TableComponent from '../Table';
 import SearchFilter from '../SearchFilter';
-import Link from 'next/link';
+import { Link } from '@/lib/navigation';
 import { isUserProjectClientPm, getClientPmNames } from '../../../lib/clientPmUtils';
 
 export default function Dashboard() {

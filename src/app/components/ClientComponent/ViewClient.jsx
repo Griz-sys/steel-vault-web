@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import TableComponent from '../Table';
 import SearchFilter from '../SearchFilter';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 
 const ViewClient = () => {
   const router = useRouter();

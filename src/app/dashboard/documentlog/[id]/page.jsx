@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useMemo } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter } from "@/lib/navigation";
 import TableComponent from "@/app/components/Table";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";

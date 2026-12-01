@@ -1,6 +1,6 @@
 'use client';
 import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import TableComponent from '../Table';
 import SearchFilter from '../SearchFilter';
 import useUserStore from '../../../stores/userStore';

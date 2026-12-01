@@ -3,7 +3,7 @@ export async function uploadToS3Direct(
   opts?: { clientId?: number; projectId?: number; packageId?: number | string; packageName?: string; onProgress?: (pct: number) => void; logType?: string }
 ) {
   const { clientId, projectId, packageId, packageName, onProgress, logType } = opts || {};
-  const debug = process.env.NEXT_PUBLIC_DEBUG_UPLOAD === '1';
+  const debug = import.meta.env.VITE_DEBUG_UPLOAD === '1';
   if (debug) console.log('[upload] start', { name: file.name, size: file.size, type: file.type, clientId, projectId });
 
   // Note: This function still uses direct upload for backward compatibility
@@ -35,7 +35,7 @@ export async function uploadToS3Direct(
     xhr.open("PUT", uploadUrl, true);
     xhr.setRequestHeader("Content-Type", contentType || "application/octet-stream");
     // Provide a 2 min timeout (adjustable via env)
-    const timeoutMs = Number(process.env.NEXT_PUBLIC_UPLOAD_TIMEOUT_MS || 120000);
+    const timeoutMs = Number(import.meta.env.VITE_UPLOAD_TIMEOUT_MS || 120000);
     xhr.timeout = timeoutMs;
     xhr.upload.onprogress = (e) => {
       if (onProgress && e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
@@ -155,7 +155,7 @@ export async function uploadToS3BackgroundJob(
     linkEntries,
   } = opts || {};
   
-  const debug = process.env.NEXT_PUBLIC_DEBUG_UPLOAD === '1';
+  const debug = import.meta.env.VITE_DEBUG_UPLOAD === '1';
   if (debug) console.log('[upload-job] start', { 
     name: file.name, 
     size: file.size, 

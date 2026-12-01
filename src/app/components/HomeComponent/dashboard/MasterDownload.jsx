@@ -1,6 +1,6 @@
 'use client';
 import React from 'react';
-import Link from 'next/link';
+import { Link } from '@/lib/navigation';
 
 const downloadTiles = [
   { label: 'Design Drawing', path: '/projectdatafolder/design-drawing' },

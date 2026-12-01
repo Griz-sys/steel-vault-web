@@ -1,5 +1,5 @@
 'use client';
-import { useParams } from 'next/navigation';
+import { useParams } from '@/lib/navigation';
 import ProjectStatusReport from '../../../../../components/HomeComponent/dashboard/ProjectStatusReport';
 
 export default function ProjectStatusReportPage() {

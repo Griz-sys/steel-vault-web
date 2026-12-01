@@ -1,26 +1,14 @@
-import { getServerSession } from "next-auth";
-import { redirect } from "next/navigation";
-import { authOptions } from "@/lib/auth";
+import { Navigate } from "react-router";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import Dashboard from "../components/HomeComponent/Dashboard";
 
-export default async function DashboardPage() {
-  const session = await getServerSession(authOptions);
-
-  if (!session) {
-    redirect("/");
-  }
-  const type = String(session.user?.userType || '').toLowerCase();
+export default function DashboardPage() {
+  const { user } = useCurrentUser(); // the dashboard layout only renders once the user is known
+  const type = String(user?.userType || '').toLowerCase();
   if (type === 'client') {
     // Keep clients inside dashboard so they see the sidebar
-    redirect('/dashboard/home/dashboard');
+    return <Navigate to="/dashboard/home/dashboard" replace />;
   }
-  if (type.includes('admin')) {
-    // Admins land on the main dashboard for now
-    return <Dashboard />;
-  }
-  if (type.includes('employee')) {
-    return <Dashboard />;
-  }
-  // Unknown role: fallback to employee dashboard
+  // Admins, employees and unknown roles all land on the main dashboard for now
   return <Dashboard />;
 }

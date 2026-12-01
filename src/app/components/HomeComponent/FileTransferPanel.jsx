@@ -1,11 +1,11 @@
 'use client';
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { uploadToGCSBackgroundJob } from '@/lib/uploadToGCS';
-import { useSession } from 'next-auth/react';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 import useSWR from 'swr';
 
 export default function FileTransferPanel({ logType = undefined, useManualEmailContent = false }) {
-  const { data: session, status } = useSession();
+  const { user, isLoading } = useCurrentUser();
   const [clients, setClients] = useState([]);
   const [projects, setProjects] = useState([]);
   const [packages, setPackages] = useState([]);
@@ -44,9 +44,9 @@ export default function FileTransferPanel({ logType = undefined, useManualEmailC
   }, [swrPackages, selectedProjectId]);
 
   const currentUserEmail = useMemo(() => {
-    if (status === 'loading') return '';
-    return (session && session.user && session.user.email) || '';
-  }, [session, status]);
+    if (isLoading) return '';
+    return (user && user.email) || '';
+  }, [user, isLoading]);
 
   const selectedClient = useMemo(() => {
     if (!selectedClientId) return null;

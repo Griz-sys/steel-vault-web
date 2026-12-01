@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import { Link } from '@/lib/navigation';
 import React from 'react';
 
 const ProjectIFCProgressChart = () => {

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FaEye, FaEdit, FaTrash } from 'react-icons/fa';
-import Link from 'next/link';
+import { Link } from '@/lib/navigation';
 
 const TableComponent = ({
   headers = [],

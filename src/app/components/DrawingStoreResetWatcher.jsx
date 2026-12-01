@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname } from '@/lib/navigation';
 import useDrawingStore from '../../stores/useDrawingStore';
 
 // Any route under this prefix is part of the publish-drawing flow

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import TableComponent from '../Table'
 import SearchFilter from '../SearchFilter'
 import AssignTLModal from '../ModalFormComponent';
-import Link from 'next/link';
+import { Link } from '@/lib/navigation';
 import { FaEdit } from 'react-icons/fa';
 
 const ViewProjectEstimation = () => {
