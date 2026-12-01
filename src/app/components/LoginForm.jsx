@@ -112,13 +112,13 @@ export default function LoginPage() {
                             <div>
                                 <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">Username or email</label>
                                 <input
-                                    type="email"
+                                    type="text"
                                     id="email"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-400/60 focus:border-[#186c94]"
                                     placeholder="user@example.com"
-                                    autoComplete="email"
+                                    autoComplete="username"
                                     required
                                 />
                             </div>
