@@ -291,18 +291,22 @@ export default function AdminConsole() {
               View
             </button>
           )}
-          <button
-            onClick={() => onEdit(item.id)}
-            className="text-sm text-blue-600 hover:underline"
-          >
-            Edit
-          </button>
-          <button
-            onClick={() => onDelete(item.id)}
-            className="text-sm text-red-600 hover:underline"
-          >
-            Delete
-          </button>
+          {onEdit && (
+            <button
+              onClick={() => onEdit(item.id)}
+              className="text-sm text-blue-600 hover:underline"
+            >
+              Edit
+            </button>
+          )}
+          {onDelete && (
+            <button
+              onClick={() => onDelete(item.id)}
+              className="text-sm text-red-600 hover:underline"
+            >
+              Delete
+            </button>
+          )}
         </div>
       </div>
     );
@@ -593,8 +597,9 @@ export default function AdminConsole() {
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="font-semibold">Team Leads</h2>
-              <p className="text-xs text-gray-500">Add or manage team leads</p>
+              <p className="text-xs text-gray-500">View team leads</p>
             </div>
+            {/* Team leads are HRMS employees, managed in the HRMS: view only here.
             <button
               onClick={() => {
                 setEditTL(null);
@@ -604,6 +609,7 @@ export default function AdminConsole() {
             >
               <PlusCircle className="w-4 h-4" /> New
             </button>
+            */}
           </div>
 
           <input
@@ -624,8 +630,8 @@ export default function AdminConsole() {
                 return filtered.map((t) =>
                   miniCard(
                     t,
-                    (id) => handleEdit("tl", id),
-                    (id) => handleDelete("tl", id),
+                    null, // view only: (id) => handleEdit("tl", id),
+                    null, // view only: (id) => handleDelete("tl", id),
                     (id) => handleView("tl", id),
                   ),
                 );

@@ -23,6 +23,27 @@ export function AddSolClientManagerDialog({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showingCopied, setShowingCopied] = useState(false);
+  // Create: pick an existing HRMS employee (the role is granted to them; no new account).
+  const [employees, setEmployees] = useState(null);
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+
+  useEffect(() => {
+    if (isEdit || !dialogOpen) return;
+    setSearch("");
+    setSelectedId("");
+    let cancelled = false;
+    fetch("/api/users?userType=employee")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => { if (!cancelled) setEmployees(Array.isArray(rows) ? rows : []); })
+      .catch(() => { if (!cancelled) setEmployees([]); });
+    return () => { cancelled = true; };
+  }, [dialogOpen, isEdit]);
+
+  const query = search.trim().toLowerCase();
+  const matches = (employees || [])
+    .filter((u) => !query || [u.name, u.email, u.username, u.employeeCode].join(" ").toLowerCase().includes(query))
+    .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
 
   function generatePassword() {
     const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -59,6 +80,15 @@ export function AddSolClientManagerDialog({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (!isEdit) {
+      const picked = (employees || []).find((u) => String(u.id) === selectedId);
+      if (!picked) return;
+      if (onAdded && typeof onAdded === "function") {
+        onAdded({ userId: picked.id, name: picked.name || "", email: picked.email || "" });
+      }
+      setDialogOpen(false);
+      return;
+    }
     if (!name || !name.trim()) return;
     if (!email || !email.trim()) return;
 
@@ -109,6 +139,42 @@ export function AddSolClientManagerDialog({
                   </button>
                 </div>
 
+                {!isEdit && (
+                  <div>
+                    <label htmlFor="solcm-search" className="block text-xs text-gray-600 mb-1">Employee *</label>
+                    <input
+                      id="solcm-search"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search by name, email or employee code"
+                      className="w-full px-3 py-2 border rounded mb-2"
+                    />
+                    <select
+                      aria-label="Employee"
+                      size={8}
+                      value={selectedId}
+                      onChange={(e) => setSelectedId(e.target.value)}
+                      className="w-full px-2 py-1 border rounded text-sm"
+                      required
+                    >
+                      {employees === null && <option disabled value="">Loading employees…</option>}
+                      {employees !== null && matches.length === 0 && (
+                        <option disabled value="">No matching employees</option>
+                      )}
+                      {matches.map((u) => (
+                        <option key={u.id} value={String(u.id)}>
+                          {(u.employeeCode || u.username) ? `${u.employeeCode || u.username} · ` : ""}
+                          {u.name || "(no name)"}{u.email ? ` (${u.email})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-gray-500 mt-1">
+                      They keep their HRMS login. This only gives them the SOL client manager role.
+                    </p>
+                  </div>
+                )}
+
+                {isEdit && (<>
                 <div>
                   <label className="block text-xs text-gray-600 mb-1">Name *</label>
                   <input
@@ -156,6 +222,7 @@ export function AddSolClientManagerDialog({
                     </button>
                   </div>
                 </div>
+                </>)}
               </div>
 
               <div className="sticky bottom-0 bg-white p-4 flex items-center justify-end gap-3 border-t">
