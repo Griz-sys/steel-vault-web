@@ -123,6 +123,8 @@ function ViewUserPassword({ viewItem, userId }) {
           </div>
         )}
 
+      {/* Team leads' passwords are managed in the HRMS: no password box for them here. */}
+      {viewItem.type !== "tl" && (
       <div className="mt-3 p-3 border rounded bg-blue-50">
         <div className="font-semibold text-sm mb-2">Password</div>
 
@@ -198,6 +200,7 @@ function ViewUserPassword({ viewItem, userId }) {
           </div>
         )}
       </div>
+      )}
     </>
   );
 }
@@ -723,8 +726,8 @@ export default function AdminConsole() {
                 return filtered.map((m) =>
                   miniCard(
                     m,
-                    (id) => handleEdit("solcm", id),
-                    (id) => handleDelete("solcm", id),
+                    null, // no edit/delete: the role is managed in the HRMS (Settings → Users and access)
+                    null,
                     (id) => handleView("solcm", id),
                   ),
                 );
