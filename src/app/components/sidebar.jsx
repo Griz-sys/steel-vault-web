@@ -101,10 +101,12 @@ export default function Sidebar({ initialUserType = null }) {
       {canShow('Employee') && (
         <CollapsibleGroup label="Employee" defaultOpen={defaultOpenFor('Employee')}>
           <SidebarItem label="Dashboard" href="/dashboard/home/dashboard" />
+          {/* Employees, TLs and admins change their password in the HRMS.
           <SidebarItem
             label="Change Password"
             href="/dashboard/home/change_password"
           />
+          */}
           <SidebarItem
             label="Upload & Download Documents"
             href="/dashboard/home/upload_documents"

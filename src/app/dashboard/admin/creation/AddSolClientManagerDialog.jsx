@@ -196,6 +196,7 @@ export function AddSolClientManagerDialog({
                   />
                 </div>
 
+                {/* Password is managed in the HRMS (the backend ignores it for employees).
                 <div>
                   <label className="block text-xs text-gray-600 mb-1">
                     {isEdit ? "Password" : "Temporary Password"}
@@ -222,6 +223,7 @@ export function AddSolClientManagerDialog({
                     </button>
                   </div>
                 </div>
+                */}
                 </>)}
               </div>
 

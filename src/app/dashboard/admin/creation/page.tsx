@@ -123,8 +123,8 @@ function ViewUserPassword({ viewItem, userId }) {
           </div>
         )}
 
-      {/* Team leads' passwords are managed in the HRMS: no password box for them here. */}
-      {viewItem.type !== "tl" && (
+      {/* Team leads' and SOL client managers' passwords are managed in the HRMS: no password box here. */}
+      {viewItem.type !== "tl" && viewItem.type !== "solcm" && (
       <div className="mt-3 p-3 border rounded bg-blue-50">
         <div className="font-semibold text-sm mb-2">Password</div>
 
@@ -472,8 +472,21 @@ export default function AdminConsole() {
   // Filter helpers
   const filterList = (list, search) =>
     list.filter((x) =>
-      x.name.toLowerCase().includes(String(search).toLowerCase()),
+      String(x.name || "").toLowerCase().includes(String(search).toLowerCase()),
     );
+
+  // Cards show the first LIST_LIMIT matches; search reaches the rest.
+  const LIST_LIMIT = 10;
+  const showFirst = (list, render) => (
+    <>
+      {list.slice(0, LIST_LIMIT).map(render)}
+      {list.length > LIST_LIMIT && (
+        <div className="text-xs text-gray-500 py-2 text-center">
+          Showing {LIST_LIMIT} of {list.length}. Search to find others.
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div>
@@ -516,7 +529,7 @@ export default function AdminConsole() {
                 const filtered = filterList(clientsList, clientSearch);
                 if (filtered.length === 0)
                   return <div className="text-sm text-gray-500">No items</div>;
-                return filtered.map((c) =>
+                return showFirst(filtered, (c) =>
                   miniCard(
                     c,
                     (id) => handleEdit("client", id),
@@ -562,7 +575,7 @@ export default function AdminConsole() {
                 const filtered = filterList(projectsList, projectSearch);
                 if (filtered.length === 0)
                   return <div className="text-sm text-gray-500">No items</div>;
-                return filtered.map((p) => (
+                return showFirst(filtered, (p) => (
                   <div
                     key={p.id}
                     className="flex items-center justify-between px-3 py-2 border-b last:border-b-0"
@@ -630,7 +643,7 @@ export default function AdminConsole() {
                 const filtered = filterList(tlsList, tlSearch);
                 if (filtered.length === 0)
                   return <div className="text-sm text-gray-500">No items</div>;
-                return filtered.map((t) =>
+                return showFirst(filtered, (t) =>
                   miniCard(
                     t,
                     null, // view only: (id) => handleEdit("tl", id),
@@ -675,7 +688,7 @@ export default function AdminConsole() {
                 const filtered = filterList(clientPMsList, clientPmSearch);
                 if (filtered.length === 0)
                   return <div className="text-sm text-gray-500">No items</div>;
-                return filtered.map((m) =>
+                return showFirst(filtered, (m) =>
                   miniCard(
                     m,
                     (id) => handleEdit("clientpm", id),
@@ -723,11 +736,11 @@ export default function AdminConsole() {
                 const filtered = filterList(solCMsList, solCMSearch);
                 if (filtered.length === 0)
                   return <div className="text-sm text-gray-500">No items</div>;
-                return filtered.map((m) =>
+                return showFirst(filtered, (m) =>
                   miniCard(
                     m,
-                    null, // no edit/delete: the role is managed in the HRMS (Settings → Users and access)
-                    null,
+                    (id) => handleEdit("solcm", id),
+                    (id) => handleDelete("solcm", id), // removes the role only; the HRMS account stays
                     (id) => handleView("solcm", id),
                   ),
                 );
