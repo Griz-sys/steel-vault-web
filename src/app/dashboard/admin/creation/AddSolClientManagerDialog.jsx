@@ -27,11 +27,16 @@ export function AddSolClientManagerDialog({
   const [employees, setEmployees] = useState(null);
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState("");
+  // Create: "employee" grants the role to an HRMS employee; "vaultOnly" makes a Steel Vault-only login.
+  const [mode, setMode] = useState("employee");
+  // Name, email and password are editable only for Steel Vault-only logins (HRMS owns the others).
+  const ownFields = isEdit ? !!initialData?.vaultOnly : mode === "vaultOnly";
 
   useEffect(() => {
     if (isEdit || !dialogOpen) return;
     setSearch("");
     setSelectedId("");
+    setMode("employee");
     let cancelled = false;
     fetch("/api/users?userType=employee")
       .then((r) => (r.ok ? r.json() : []))
@@ -56,7 +61,7 @@ export function AddSolClientManagerDialog({
     if (isEdit && initialData) {
       setName(initialData.name || "");
       setEmail(initialData.email || "");
-      setPassword(initialData.plainPassword || initialData.password || "");
+      setPassword(""); // empty = keep the current password
     }
   }, [isEdit, initialData]);
 
@@ -80,6 +85,13 @@ export function AddSolClientManagerDialog({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (!isEdit && mode === "vaultOnly") {
+      if (!name.trim() || !email.trim()) return;
+      if (password.length < 8) { alert("Password must be at least 8 characters"); return; }
+      if (onAdded) onAdded({ vaultOnly: true, name: name.trim(), email: email.trim(), password });
+      setDialogOpen(false);
+      return;
+    }
     if (!isEdit) {
       const picked = (employees || []).find((u) => String(u.id) === selectedId);
       if (!picked) return;
@@ -92,7 +104,8 @@ export function AddSolClientManagerDialog({
     if (!name || !name.trim()) return;
     if (!email || !email.trim()) return;
 
-    const payload = { name: name.trim(), email: email.trim(), password };
+    if (password && password.length < 8) { alert("Password must be at least 8 characters"); return; }
+    const payload = { name: name.trim(), email: email.trim(), ...(password ? { password } : {}) };
     if (onAdded && typeof onAdded === "function") onAdded(payload);
     setDialogOpen(false);
   };
@@ -140,6 +153,19 @@ export function AddSolClientManagerDialog({
                 </div>
 
                 {!isEdit && (
+                  <div className="flex gap-4 text-sm">
+                    <label className="flex items-center gap-1">
+                      <input type="radio" checked={mode === "employee"} onChange={() => setMode("employee")} />
+                      Existing HRMS employee
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <input type="radio" checked={mode === "vaultOnly"} onChange={() => setMode("vaultOnly")} />
+                      Steel Vault-only login
+                    </label>
+                  </div>
+                )}
+
+                {!isEdit && mode === "employee" && (
                   <div>
                     <label htmlFor="solcm-search" className="block text-xs text-gray-600 mb-1">Employee *</label>
                     <input
@@ -174,7 +200,18 @@ export function AddSolClientManagerDialog({
                   </div>
                 )}
 
-                {isEdit && (<>
+                {isEdit && !ownFields && (
+                  <p className="text-sm text-gray-600">
+                    This person is an HRMS employee: their name, email and password are managed in the HRMS.
+                  </p>
+                )}
+
+                {ownFields && (<>
+                {!isEdit && (
+                  <p className="text-xs text-gray-500">
+                    Logs in to Steel Vault only. Not an HRMS employee and not listed in the HRMS.
+                  </p>
+                )}
                 <div>
                   <label className="block text-xs text-gray-600 mb-1">Name *</label>
                   <input
@@ -196,10 +233,9 @@ export function AddSolClientManagerDialog({
                   />
                 </div>
 
-                {/* Password is managed in the HRMS (the backend ignores it for employees).
                 <div>
                   <label className="block text-xs text-gray-600 mb-1">
-                    {isEdit ? "Password" : "Temporary Password"}
+                    {isEdit ? "New password (leave empty to keep the current one)" : "Password"}
                   </label>
                   <div className="flex items-center gap-2">
                     <input
@@ -212,7 +248,7 @@ export function AddSolClientManagerDialog({
                       onClick={() => setPassword(generatePassword())}
                       className="px-2 py-1 bg-gray-100 rounded text-sm whitespace-nowrap"
                     >
-                      Reset
+                      Generate
                     </button>
                     <button
                       type="button"
@@ -223,7 +259,6 @@ export function AddSolClientManagerDialog({
                     </button>
                   </div>
                 </div>
-                */}
                 </>)}
               </div>
 
